@@ -47,6 +47,9 @@ namespace VideoMerger.App
         private CancellationTokenSource _scanCancel = new CancellationTokenSource();
         private bool _busy;
         private string _resultPath = "";
+        // Isi kotak "Simpan sebagai" yang terakhir kami sarankan sendiri;
+        // hanya nilai ini yang boleh disegarkan saat daftar berubah.
+        private string _suggestedOutput = "";
 
         // Seret baris untuk mengurutkan. Format khusus supaya bisa dibedakan
         // dari berkas yang dijatuhkan dari Explorer ke tabel yang sama.
@@ -1370,11 +1373,16 @@ namespace VideoMerger.App
             // bersih (kolomnya masih kosong), sehingga berkas hasil sesi
             // sebelumnya ikut terdaftar, tercentang, dan digabungkan ke dalam
             // dirinya sendiri pada proses berikutnya.
-            if (string.IsNullOrWhiteSpace(TxtOutput.Text))
+            //
+            // Disegarkan juga bila isinya masih saran kita sendiri - kalau
+            // tidak, pemindaian folder kedua tetap menyimpan hasilnya ke folder
+            // pertama. Nilai yang diketik/dipilih pengguna sendiri tidak disentuh.
+            string current = (TxtOutput.Text ?? "").Trim();
+            if (current.Length == 0 || current == _suggestedOutput)
             {
-                string folder = !string.IsNullOrWhiteSpace(TxtFolder.Text)
-                    ? TxtFolder.Text : _settings["last_output_dir"];
-                TxtOutput.Text = Path.Combine(folder ?? "", SuggestName());
+                _suggestedOutput = Path.Combine(DefaultOutputFolder(found),
+                                                SuggestName(found));
+                TxtOutput.Text = _suggestedOutput;
             }
             string target = (TxtOutput.Text ?? "").Trim();
             if (!string.IsNullOrEmpty(target))
@@ -1430,9 +1438,45 @@ namespace VideoMerger.App
             _rows.Add(row);
         }
 
-        private string SuggestName()
+        /// <summary>
+        /// Folder tempat video masukan berada: kotak folder bila terisi, kalau
+        /// tidak folder berkas pertama di daftar (jalur "Pilih Berkas" dan
+        /// seret-lepas mengosongkan kotak folder). Selalu absolut.
+        /// </summary>
+        private string InputFolder(IEnumerable<VideoFile> videos)
         {
-            string folder = (TxtFolder.Text ?? "").Trim().TrimEnd('\\', '/');
+            string folder = (TxtFolder.Text ?? "").Trim();
+            if (folder.Length == 0 && videos != null)
+                foreach (var v in videos)
+                {
+                    folder = Path.GetDirectoryName(v.Path) ?? "";
+                    break;
+                }
+            if (folder.Length == 0) return "";
+            try { return Path.GetFullPath(folder); }
+            catch (Exception) { return ""; }
+        }
+
+        /// <summary>
+        /// Folder bawaan berkas hasil. Folder masukan diutamakan - hasil yang
+        /// muncul di sebelah video asalnya adalah yang diharapkan orang. Tidak
+        /// pernah mengembalikan string kosong: nama tanpa folder diselesaikan
+        /// Windows terhadap folder kerja proses, yaitu folder PEMASANGAN
+        /// aplikasi, dan hasil gabungan pun "hilang" di sana.
+        /// </summary>
+        private string DefaultOutputFolder(IEnumerable<VideoFile> videos)
+        {
+            string folder = InputFolder(videos);
+            if (folder.Length > 0 && Directory.Exists(folder)) return folder;
+            string last = _settings["last_output_dir"];
+            if (!string.IsNullOrWhiteSpace(last) && Directory.Exists(last)) return last;
+            return Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+        }
+
+        private string SuggestName(IEnumerable<VideoFile> videos = null)
+        {
+            string folder = InputFolder(videos ?? _rows.Select(r => r.File))
+                .TrimEnd('\\', '/');
             string baseName = Path.GetFileName(folder);
             if (string.IsNullOrEmpty(baseName)) baseName = "gabungan";
             return baseName + " - gabungan.mp4";
@@ -1753,11 +1797,12 @@ namespace VideoMerger.App
                 DefaultExt = ".mp4",
                 Filter = "Video MP4|*.mp4|Matroska MKV|*.mkv|QuickTime MOV|*.mov"
                          + "|Semua file|*.*",
-                InitialDirectory = FirstExisting(_settings["last_output_dir"],
-                                                 TxtFolder.Text),
+                InitialDirectory = FirstExisting(
+                    InputFolder(_rows.Select(r => r.File)), _settings["last_output_dir"]),
             };
             if (dialog.ShowDialog() == true)
             {
+                _suggestedOutput = "";   // pilihan pengguna, jangan disegarkan lagi
                 TxtOutput.Text = dialog.FileName;
                 _settings.Set("last_output_dir", Path.GetDirectoryName(dialog.FileName));
                 _settings.Save();
@@ -1815,6 +1860,13 @@ namespace VideoMerger.App
                 OnChooseOutput(null, null);
                 output = (TxtOutput.Text ?? "").Trim();
                 if (string.IsNullOrEmpty(output)) return;
+            }
+            // Nama tanpa folder (diketik langsung) diselesaikan ke folder
+            // masukan, bukan ke folder kerja proses.
+            if (!Path.IsPathRooted(output))
+            {
+                output = Path.Combine(DefaultOutputFolder(chosen), output);
+                TxtOutput.Text = output;
             }
             if (File.Exists(output)
                 && MessageBox.Show("File berikut sudah ada dan akan ditimpa:\n\n"
