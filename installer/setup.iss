@@ -12,7 +12,7 @@
 ; ============================================================================
 
 #define MyAppName "Video Merger"
-#define MyAppVersion "1.3.0"
+#define MyAppVersion "1.4.0"
 #define MyAppExeName "VideoMerger.exe"
 #define MyAppPublisher "Video Merger"
 

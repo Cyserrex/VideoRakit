@@ -58,9 +58,9 @@ if errorlevel 1 (
 REM Berkas bantu yang tidak dibutuhkan pengguna akhir.
 del /q "dist\*.pdb" 2>nul
 del /q "dist\*.xml" 2>nul
-REM Core.dll sudah tertanam di dalam exe; salinan di sebelahnya cuma
-REM membingungkan dan membuat orang mengira exe-nya tidak berdiri sendiri.
-del /q "dist\VideoMerger.Core.dll" 2>nul
+REM Semua DLL (Core, Wpf.Ui, dependensinya) sudah tertanam di dalam exe;
+REM salinan di sebelahnya cuma membuat orang mengira exe-nya tidak berdiri sendiri.
+del /q "dist\*.dll" 2>nul
 
 if not exist "dist\VideoMerger.exe" (
     echo GAGAL: dist\VideoMerger.exe tidak terbentuk.

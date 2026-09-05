@@ -13,7 +13,7 @@ namespace VideoMerger.Core
     {
         public const string Name = "Video Merger";
         public const string Id = "vmerge";
-        public const string Version = "1.3.0";
+        public const string Version = "1.4.0";
 
         /// <summary>
         /// Ekstensi yang dianggap video saat memindai folder. Sengaja luas:

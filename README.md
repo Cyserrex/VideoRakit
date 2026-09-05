@@ -15,10 +15,10 @@ Ada dua cara, keduanya sah:
 
 | Berkas | Untuk siapa |
 |---|---|
-| **`VideoMerger-1.3.0-Setup.exe`** — installer | Pemakaian biasa. Membuat pintasan Start Menu / Desktop, terdaftar di *Apps & features*, bisa dihapus rapi. Bisa dipasang **tanpa hak administrator** — pilih "Pasang hanya untuk saya". |
-| **`VideoMerger.exe`** — satu file 385 KB, tanpa pasang | Dijalankan dari flashdisk atau folder jaringan, atau di PC yang melarang pemasangan. Tinggal klik dua kali. |
+| **`VideoMerger-1.4.0-Setup.exe`** — installer | Pemakaian biasa. Membuat pintasan Start Menu / Desktop, terdaftar di *Apps & features*, bisa dihapus rapi. Bisa dipasang **tanpa hak administrator** — pilih "Pasang hanya untuk saya". |
+| **`VideoMerger.exe`** — satu file ±3 MB, tanpa pasang | Dijalankan dari flashdisk atau folder jaringan, atau di PC yang melarang pemasangan. Tinggal klik dua kali. |
 
-Keduanya tersedia di [halaman Releases](../../releases). Installernya 2,5 MB.
+Keduanya tersedia di [halaman Releases](../../releases). Installernya ±5 MB.
 
 > Aplikasi ini belum ditandatangani secara digital, jadi Windows SmartScreen mungkin
 > menampilkan peringatan saat pertama dijalankan. Klik **More info → Run anyway**.
@@ -36,6 +36,15 @@ memasangnya kembali.
 |---|---|
 | **Gabungkan Video** | Menyatukan banyak video jadi satu, urut nama atau tanggal. |
 | **Subtitle Permanen** | Membakar subtitle ke dalam gambar (hardsub), supaya tampil di TV, DVD/VCD player, dan pemutar yang mengabaikan subtitle terpisah. |
+
+### Tampilan
+
+Antarmukanya memakai [WPF UI](https://github.com/lepoco/wpfui), tema Fluent ala
+Windows 11: bilah judul menyatu dengan jendela, latar Mica, sudut membulat, ikon
+Fluent di setiap tombol, dan kotak isian dengan teks petunjuk. **Mode gelap/terang
+dan warna aksen mengikuti pengaturan Windows** dan berganti seketika saat diubah,
+tanpa perlu membuka ulang aplikasi. Di Windows 10 dan sebelumnya, Mica dan sudut
+membulat otomatis diganti latar polos; sisanya sama.
 
 ### Format yang didukung
 
@@ -319,9 +328,11 @@ menjalankan FFmpeg pada prioritas di bawah normal. Prosesnya sendiri nyaris
 tidak melambat — ia tetap memakai seluruh CPU yang menganggur — tetapi komputernya
 tetap bisa dipakai mengetik dan membuka browser selama render berjam-jam.
 
-Tampilannya sendiri sengaja dibuat murah: tidak ada bayangan, gradasi, maupun
-animasi di seluruh berkas tema. Ketiganya yang membuat WPF terasa berat di
-laptop tanpa akselerasi grafis, karena seluruh gambarnya jatuh ke CPU.
+Tampilannya sendiri tetap dijaga murah: tema WPF UI dipakai apa adanya, tanpa
+bayangan, opacity mask, maupun animasi tambahan buatan sendiri — efek raster
+semacam itulah yang membuat WPF terasa berat di laptop tanpa akselerasi grafis,
+karena seluruh gambarnya jatuh ke CPU. Latar Mica digambar oleh Windows (DWM),
+bukan oleh aplikasi, jadi tidak menambah beban.
 
 ---
 
@@ -448,12 +459,16 @@ build.bat          REM bangun saja
 build.bat test     REM bangun lalu jalankan 189 tes
 ```
 
-Hasilnya `dist\VideoMerger.exe`, **satu berkas 385 KB**.
+Hasilnya `dist\VideoMerger.exe`, **satu berkas ±3 MB**. Build pertama mengunduh
+paket NuGet [WPF UI](https://github.com/lepoco/wpfui) (MIT) — satu-satunya
+dependensi di luar .NET Framework.
 
-`VideoMerger.Core.dll` ditanam ke dalam exe sebagai *embedded resource* dan dimuat
-lewat `AssemblyResolve`, supaya menyalin exe-nya sendirian ke flashdisk tetap
-bekerja. Dua hal membuat trik ini gagal diam-diam, dan keduanya sudah kena sekali
-di sini:
+Semua DLL pendamping (`VideoMerger.Core.dll`, `Wpf.Ui.dll`, dan dependensinya)
+**dikompres gzip** lalu ditanam ke dalam exe sebagai *embedded resource*, dan
+dimuat lewat `AssemblyResolve`, supaya menyalin exe-nya sendirian ke flashdisk
+tetap bekerja. Tanpa kompresi exe-nya 7 MB, dengan kompresi 3 MB; pembongkarannya
+saat mulai hanya puluhan milidetik. Dua hal membuat trik ini gagal diam-diam, dan
+keduanya sudah kena sekali di sini:
 
 - Target MSBuild-nya **harus** `AfterTargets="ResolveReferences"`. Hook yang lebih
   awal tidak pernah dijalankan pada proyek WPF; build tetap sukses dan exe-nya
@@ -463,7 +478,7 @@ di sini:
   pemuatannya terjadi sebelum `AssemblyResolve` sempat terpasang.
 
 FFmpeg sengaja **tidak** dibundel: `ffmpeg.exe` build lengkap berukuran 217 MB,
-sehingga aplikasi 385 KB akan membengkak jadi ratusan MB.
+sehingga aplikasi 3 MB akan membengkak jadi ratusan MB.
 
 ### Membuat installer
 
@@ -475,7 +490,7 @@ build_installer.bat
 ```
 
 Skrip ini membangun exe-nya dulu, lalu mengompilasi
-`installer\Output\VideoMerger-1.3.0-Setup.exe` (±2,5 MB). Inno Setup dicari di
+`installer\Output\VideoMerger-1.4.0-Setup.exe` (±2,5 MB). Inno Setup dicari di
 Program Files maupun di `%LOCALAPPDATA%\Programs` (lokasi yang dipakai winget kalau
 dipasang tanpa hak admin), jadi tidak perlu ada di PATH.
 
@@ -491,7 +506,7 @@ Set `VMERGE_NOPAUSE=1` supaya skrip tidak berhenti menunggu tombol (dipakai CI).
 Uji installer tanpa mengklik apa pun:
 
 ```bat
-VideoMerger-1.3.0-Setup.exe /VERYSILENT /CURRENTUSER /DIR=C:\uji\vm
+VideoMerger-1.4.0-Setup.exe /VERYSILENT /CURRENTUSER /DIR=C:\uji\vm
 C:\uji\vm\unins000.exe /VERYSILENT
 ```
 

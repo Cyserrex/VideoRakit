@@ -7,7 +7,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>VideoMerger</AssemblyName>
     <RootNamespace>VideoMerger.App</RootNamespace>
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
     <ApplicationIcon>..\..\assets\vmerge.ico</ApplicationIcon>
     <AssemblyTitle>Video Merger</AssemblyTitle>
     <Product>Video Merger</Product>
@@ -31,6 +31,16 @@
     <ProjectReference Include="..\VideoMerger.Core\VideoMerger.Core.csproj" />
   </ItemGroup>
 
+  <!--
+    WPF UI (lepoco): tema Fluent ala Windows 11 - mode gelap otomatis, ikon
+    Fluent, Mica. Satu-satunya dependensi NuGet aplikasi ini; DLL-nya
+    ditanam ke exe oleh target di bawah supaya distribusinya tetap satu
+    berkas.
+  -->
+  <ItemGroup>
+    <PackageReference Include="WPF-UI" Version="4.3.0" />
+  </ItemGroup>
+
   <!-- FolderBrowserDialog dan ColorDialog: WPF tidak punya padanannya, dan
        keduanya ada di BCL jadi tidak menambah berkas yang perlu dikirim. -->
   <ItemGroup>
@@ -48,16 +58,13 @@
   -->
 
   <!--
-    Tanam VideoMerger.Core.dll ke dalam exe supaya distribusinya tetap SATU
-    berkas. Menyalin exe-nya sendirian ke flashdisk harus tetap bekerja;
-    dengan dua berkas terpisah, exe yang tersalin sendirian gagal dengan
-    pesan yang tidak menjelaskan apa pun. Target ini berjalan setelah
-    referensi proyek diselesaikan, jadi DLL-nya sudah ada saat ditanam.
+    Tanam SEMUA DLL pendamping (VideoMerger.Core, Wpf.Ui, dan dependensinya)
+    ke dalam exe supaya distribusinya tetap SATU berkas. Menyalin exe-nya
+    sendirian ke flashdisk harus tetap bekerja; dengan berkas terpisah, exe
+    yang tersalin sendirian gagal dengan pesan yang tidak menjelaskan apa
+    pun. EmbeddedAssemblies.Install memuatnya kembali saat runtime.
   -->
-  <Target Name="EmbedCore" AfterTargets="ResolveReferences">
-    <PropertyGroup>
-      <CoreDll>$(MSBuildThisFileDirectory)..\VideoMerger.Core\bin\$(Configuration)\net48\VideoMerger.Core.dll</CoreDll>
-    </PropertyGroup>
+  <Target Name="EmbedDependencies" AfterTargets="ResolveReferences">
     <!--
       AfterTargets="ResolveReferences" bukan pilihan sembarangan. Hook yang
       lebih awal (PrepareForBuild, PrepareResourceNames) tidak pernah
@@ -66,17 +73,67 @@
       ketahuan ketika exe-nya disalin sendirian dan gagal jalan. Error di
       bawah yang membuat kegagalan berikutnya berisik.
 
-      ProjectReference menjamin Core sudah dibangun saat target ini jalan,
-      jadi jalurnya aman disebut langsung.
+      ReferenceCopyLocalPaths sudah terisi di titik ini: DLL proyek Core dan
+      seluruh DLL NuGet yang akan disalin ke folder keluaran.
     -->
-    <Error Condition="!Exists('$(CoreDll)')"
-           Text="VideoMerger.Core.dll tidak ditemukan di $(CoreDll)" />
     <ItemGroup>
-      <EmbeddedResource Include="$(CoreDll)">
-        <LogicalName>VideoMerger.App.VideoMerger.Core.dll</LogicalName>
+      <EmbedDll Include="@(ReferenceCopyLocalPaths)"
+                Condition="'%(Extension)' == '.dll'" />
+    </ItemGroup>
+    <Error Condition="'@(EmbedDll)' == ''"
+           Text="Tidak ada DLL pendamping yang ditemukan untuk ditanam." />
+    <Error Condition="!Exists('$(MSBuildThisFileDirectory)..\VideoMerger.Core\bin\$(Configuration)\net48\VideoMerger.Core.dll')"
+           Text="VideoMerger.Core.dll belum terbangun." />
+    <!--
+      Dikompres dulu (gzip). Wpf.Ui.dll saja 5 MB tanpa kompresi; setelah
+      dikompres seluruh paket DLL menyusut ke sekitar sepertiganya, dan
+      pembongkarannya saat aplikasi mulai hanya puluhan milidetik.
+    -->
+    <GzipFiles Files="@(EmbedDll)" OutputDir="$(IntermediateOutputPath)gz\">
+      <Output TaskParameter="Compressed" ItemName="EmbedGz" />
+    </GzipFiles>
+    <ItemGroup>
+      <EmbeddedResource Include="@(EmbedGz)">
         <Visible>false</Visible>
       </EmbeddedResource>
     </ItemGroup>
+    <Message Importance="high" Text="Ditanam ke exe (gzip): @(EmbedDll->'%(Filename)%(Extension)', ', ')" />
   </Target>
+
+  <!-- Kompres tiap DLL ke obj\gz\<nama>.dll.gz, hanya bila sumbernya lebih baru. -->
+  <UsingTask TaskName="GzipFiles" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <OutputDir ParameterType="System.String" Required="true" />
+      <Compressed ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.IO.Compression" />
+      <Using Namespace="System.Collections.Generic" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        Directory.CreateDirectory(OutputDir);
+        var list = new List<ITaskItem>();
+        foreach (var f in Files)
+        {
+            string src = f.ItemSpec;
+            string dst = Path.Combine(OutputDir, Path.GetFileName(src) + ".gz");
+            if (!File.Exists(dst)
+                || File.GetLastWriteTimeUtc(dst) < File.GetLastWriteTimeUtc(src))
+            {
+                using (var input = File.OpenRead(src))
+                using (var output = File.Create(dst))
+                using (var zip = new GZipStream(output, CompressionLevel.Optimal))
+                    input.CopyTo(zip);
+            }
+            var item = new TaskItem(dst);
+            item.SetMetadata("LogicalName", "VideoMerger.App." + Path.GetFileName(src) + ".gz");
+            list.Add(item);
+        }
+        Compressed = list.ToArray();
+      ]]></Code>
+    </Task>
+  </UsingTask>
 
 </Project>

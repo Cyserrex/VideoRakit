@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Reflection;
 
 namespace VideoMerger.App
@@ -33,25 +34,29 @@ namespace VideoMerger.App
                 // menyusunnya menghasilkan nama yang tidak pernah cocok - dan
                 // gagalnya baru terlihat saat exe dijalankan sendirian.
                 string resource = null;
+                bool gzip = false;
                 foreach (string name in host.GetManifestResourceNames())
                 {
+                    if (name.EndsWith(wanted + ".gz", StringComparison.OrdinalIgnoreCase))
+                    { resource = name; gzip = true; break; }
                     if (name.EndsWith(wanted, StringComparison.OrdinalIgnoreCase))
                     { resource = name; break; }
                 }
                 if (resource == null) return null;
 
-                using (Stream stream = host.GetManifestResourceStream(resource))
+                using (Stream raw = host.GetManifestResourceStream(resource))
                 {
-                    if (stream == null) return null;
-                    var buffer = new byte[stream.Length];
-                    int read = 0;
-                    while (read < buffer.Length)
+                    if (raw == null) return null;
+                    // DLL-nya ditanam terkompresi (lihat target EmbedDependencies
+                    // di csproj); tanpa itu exe membengkak tiga kali lipat.
+                    using (Stream stream = gzip
+                               ? (Stream)new GZipStream(raw, CompressionMode.Decompress)
+                               : raw)
+                    using (var buffer = new MemoryStream())
                     {
-                        int n = stream.Read(buffer, read, buffer.Length - read);
-                        if (n <= 0) break;
-                        read += n;
+                        stream.CopyTo(buffer);
+                        return Assembly.Load(buffer.ToArray());
                     }
-                    return Assembly.Load(buffer);
                 }
             };
         }

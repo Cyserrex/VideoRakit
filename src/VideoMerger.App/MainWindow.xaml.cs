@@ -32,7 +32,7 @@ namespace VideoMerger.App
     /// aksi, dengan sengaja: penggabungan dan pembakaran subtitle tidak boleh
     /// berjalan bersamaan dan berebut folder tujuan yang sama.
     /// </summary>
-    public partial class MainWindow : Window
+    public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         private readonly AppSettings _settings = AppSettings.Load();
         private FFmpegTools _tools;
@@ -116,7 +116,15 @@ namespace VideoMerger.App
         {
             InitializeComponent();
             Title = AppInfo.Name + " " + AppInfo.Version;
-            LblVersion.Text = "  v" + AppInfo.Version;
+            LblVersion.Text = "v" + AppInfo.Version;
+
+            // Tema mengikuti Windows (terang/gelap, warna aksen) dan berganti
+            // hidup saat pengguna mengubahnya di Pengaturan - tanpa ini
+            // aplikasi terang menyilaukan di sebelah semua jendela gelap.
+            Program.Mark("window-xaml");
+            Wpf.Ui.Appearance.ApplicationThemeManager.ApplySystemTheme();
+            Wpf.Ui.Appearance.SystemThemeWatcher.Watch(this);
+            Program.Mark("window-theme");
 
             GridFiles.ItemsSource = _rows;
             GridSubs.ItemsSource = _subRows;
@@ -128,7 +136,19 @@ namespace VideoMerger.App
             _logTimer.Tick += (s, e) => FlushLog();
             _logTimer.Start();
 
-            Loaded += (s, e) => DetectFFmpeg();
+            SourceInitialized += (s, e) => Program.Mark("window-hwnd");
+            // Ditunda sampai frame pertama tergambar: mencari FFmpeg
+            // menjalankan proses, dan jendela kosong yang muncul cepat lebih
+            // baik daripada jendela lengkap yang muncul terlambat.
+            Loaded += (s, e) =>
+            {
+                Program.Mark("loaded");
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    DetectFFmpeg();
+                    Program.Mark("detect-done");
+                }), DispatcherPriority.Background);
+            };
             Closing += OnClosing;
         }
 
@@ -239,17 +259,20 @@ namespace VideoMerger.App
             if (_tools != null)
             {
                 LblFFmpeg.Text = "FFmpeg " + _tools.ShortVersion + " (" + _tools.Source + ")";
-                DotFFmpeg.Fill = (Brush)FindResource("Success");
+                DotFFmpeg.Fill = (Brush)FindResource("SystemFillColorSuccessBrush");
+                Program.Mark("ffmpeg-located");
                 ShowHardware();
+                Program.Mark("hardware-shown");
                 RefreshEncoders();
+                Program.Mark("encoders-refreshed");
                 if (FFmpegUpdater.DueForCheck(_settings)) CheckFFmpegUpdate(true);
                 if (!string.IsNullOrWhiteSpace(TxtFolder.Text)) Rescan();
                 return;
             }
 
             LblFFmpeg.Text = "FFmpeg tidak ditemukan";
-            LblFFmpeg.Foreground = (Brush)FindResource("Danger");
-            DotFFmpeg.Fill = (Brush)FindResource("Danger");
+            LblFFmpeg.Foreground = (Brush)FindResource("SystemFillColorCriticalBrush");
+            DotFFmpeg.Fill = (Brush)FindResource("SystemFillColorCriticalBrush");
 
             var answer = MessageBox.Show(
                 "Aplikasi ini memerlukan FFmpeg untuk memproses video, tetapi "
@@ -287,38 +310,67 @@ namespace VideoMerger.App
             if (_tools == null || _benchRunning) return;
             var tools = _tools;
 
-            // Diberi nilai awal: operator && memutus jalur ketika
-            // forceBenchmark true, sehingga TryCached tidak pernah terpanggil
-            // dan variabel out-nya tidak pernah terisi.
-            string cachedBest = "";
-            List<EncoderScore> cachedScores = null;
-            bool haveCache = !forceBenchmark
-                && EncoderBenchmark.TryCached(_settings, tools,
-                                              out cachedBest, out cachedScores);
-            if (haveCache)
-            {
-                _autoEncoder = cachedBest;
-                _benchScores = cachedScores;
-                BuildEncoderList(EncoderBenchmark.Listed(tools));
-                return;
-            }
-
+            // Selama memeriksa maupun mengukur, memulai pekerjaan harus
+            // ditahan. Kalau tidak, ffmpeg milik penggabungan berebut CPU
+            // dengan ffmpeg milik pengukuran, dan angkanya jadi salah -
+            // terukur di mesin uji: libx264 turun 71% saat semua core sibuk
+            // sementara NVENC hanya 60%, sehingga pemenangnya berbalik. Hasil
+            // salah itu lalu TERSIMPAN bersama sidik jari perangkat keras dan
+            // bertahan sampai GPU atau versi FFmpeg berubah.
             _benchRunning = true;
             BtnBenchmark.IsEnabled = false;
             BtnSubBenchmark.IsEnabled = false;
-            // Selama mengukur, memulai pekerjaan harus ditahan. Kalau tidak,
-            // ffmpeg milik penggabungan berebut CPU dengan ffmpeg milik
-            // pengukuran, dan angkanya jadi salah - terukur di mesin uji:
-            // libx264 turun 71% saat semua core sibuk sementara NVENC hanya
-            // 60%, sehingga pemenangnya berbalik. Hasil salah itu lalu
-            // TERSIMPAN bersama sidik jari perangkat keras dan bertahan sampai
-            // GPU atau versi FFmpeg berubah.
             UpdateActionButton();
+            SetEncoderNote("Memeriksa encoder...");
+            // Kotak yang benar-benar kosong terbaca sebagai aplikasi rusak,
+            // bukan sebagai sesuatu yang sedang bekerja.
+            CmbEncoder.SelectionChanged -= OnEncoderChanged;
+            CmbSubEncoder.SelectionChanged -= OnSubEncoderChanged;
+            SetEncoderMeasuring(CmbEncoder, "Memeriksa encoder...");
+            SetEncoderMeasuring(CmbSubEncoder, "Memeriksa encoder...");
+            CmbEncoder.SelectionChanged += OnEncoderChanged;
+            CmbSubEncoder.SelectionChanged += OnSubEncoderChanged;
+
+            // Mencocokkan cache butuh sidik jari perangkat keras (WMI: ratusan
+            // milidetik sampai beberapa detik di mesin lama) dan daftar
+            // encoder butuh menjalankan ffmpeg. Keduanya di latar - terukur
+            // 2,7 detik jendela beku saat mulai ketika dulu di thread UI.
+            Task.Run(() =>
+            {
+                // Diberi nilai awal: operator && memutus jalur ketika
+                // forceBenchmark true, sehingga TryCached tidak pernah
+                // terpanggil dan variabel out-nya tidak pernah terisi.
+                string cachedBest = "";
+                List<EncoderScore> cachedScores = null;
+                bool haveCache = !forceBenchmark
+                    && EncoderBenchmark.TryCached(_settings, tools,
+                                                  out cachedBest, out cachedScores);
+                var listed = EncoderBenchmark.Listed(tools);
+
+                Dispatcher.Invoke(() =>
+                {
+                    if (haveCache)
+                    {
+                        _benchRunning = false;
+                        BtnBenchmark.IsEnabled = true;
+                        BtnSubBenchmark.IsEnabled = true;
+                        UpdateActionButton();
+                        _autoEncoder = cachedBest;
+                        _benchScores = cachedScores;
+                        BuildEncoderList(listed);
+                        return;
+                    }
+                    StartBenchmark(tools, listed);
+                });
+            });
+        }
+
+        /// <summary>Ukur semua encoder di latar; dipanggil saat cache tidak ada.</summary>
+        private void StartBenchmark(FFmpegTools tools, List<EncoderCandidate> listed)
+        {
             BtnCancel.IsEnabled = true;
             LblStatus.Text = "Mengukur kecepatan encoder...";
             SetEncoderNote("Mengukur kecepatan encoder...");
-            // Kotak yang benar-benar kosong terbaca sebagai aplikasi rusak,
-            // bukan sebagai sesuatu yang sedang bekerja.
             CmbEncoder.SelectionChanged -= OnEncoderChanged;
             CmbSubEncoder.SelectionChanged -= OnSubEncoderChanged;
             SetEncoderMeasuring(CmbEncoder);
@@ -331,7 +383,6 @@ namespace VideoMerger.App
 
             Task.Run(() =>
             {
-                var listed = EncoderBenchmark.Listed(tools);
                 var scores = EncoderBenchmark.Measure(
                     tools, new TargetSpec(),
                     (done, total, label) => Dispatcher.BeginInvoke(new Action(() =>
@@ -410,7 +461,7 @@ namespace VideoMerger.App
             if (!score.Works)
             {
                 text = "tidak didukung";
-                brush = (Brush)FindResource("Muted");
+                brush = (Brush)FindResource("TextFillColorSecondaryBrush");
             }
             else
             {
@@ -419,9 +470,9 @@ namespace VideoMerger.App
                 double share = fastest > 0 ? score.Fps / fastest : 0;
                 // Ambangnya dipilih supaya "hampir sama cepat" tidak terlihat
                 // berbeda: selisih 10% tidak akan terasa, selisih 2x akan.
-                brush = share >= 0.90 ? (Brush)FindResource("Success")
-                      : share >= 0.50 ? (Brush)FindResource("Warning")
-                      : (Brush)FindResource("Danger");
+                brush = share >= 0.90 ? (Brush)FindResource("SystemFillColorSuccessBrush")
+                      : share >= 0.50 ? (Brush)FindResource("SystemFillColorCautionBrush")
+                      : (Brush)FindResource("SystemFillColorCriticalBrush");
             }
 
             var panel = new DockPanel { LastChildFill = false, MinWidth = 250 };
@@ -518,10 +569,11 @@ namespace VideoMerger.App
         }
 
         /// <summary>Tampilkan keadaan "sedang mengukur" pada satu kotak encoder.</summary>
-        private static void SetEncoderMeasuring(ComboBox combo)
+        private static void SetEncoderMeasuring(ComboBox combo,
+                                                string text = "Mengukur kecepatan...")
         {
             combo.Items.Clear();
-            combo.Items.Add("Mengukur kecepatan...");
+            combo.Items.Add(text);
             combo.SelectedIndex = 0;
             combo.IsEnabled = false;
         }
@@ -831,8 +883,8 @@ namespace VideoMerger.App
                 _settings.Save();
                 _tools = tools;
                 LblFFmpeg.Text = "FFmpeg " + tools.ShortVersion + " (" + tools.Source + ")";
-                LblFFmpeg.Foreground = (Brush)FindResource("Muted");
-                DotFFmpeg.Fill = (Brush)FindResource("Success");
+                LblFFmpeg.Foreground = (Brush)FindResource("TextFillColorSecondaryBrush");
+                DotFFmpeg.Fill = (Brush)FindResource("SystemFillColorSuccessBrush");
                 RefreshEncoders();
                 MessageBox.Show("FFmpeg berhasil dipasang.", AppInfo.Name);
             }
@@ -1007,8 +1059,8 @@ namespace VideoMerger.App
                 PopupAnimation = PopupAnimation.None,
                 Child = new Border
                 {
-                    Background = (Brush)FindResource("Card"),
-                    BorderBrush = (Brush)FindResource("BorderBrushSoft"),
+                    Background = (Brush)FindResource("CardBackgroundFillColorDefaultBrush"),
+                    BorderBrush = (Brush)FindResource("CardStrokeColorDefaultBrush"),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(6),
                     Padding = new Thickness(3),
@@ -1021,8 +1073,9 @@ namespace VideoMerger.App
                 string chosen = folder;
                 var item = new Button
                 {
-                    Style = (Style)FindResource("BtnLink"),
-                    Foreground = (Brush)FindResource("Text"),
+                    Background = Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                    Foreground = (Brush)FindResource("TextFillColorPrimaryBrush"),
                     HorizontalContentAlignment = HorizontalAlignment.Left,
                     Padding = new Thickness(10, 6, 10, 6),
                     ToolTip = folder,
@@ -2286,8 +2339,12 @@ namespace VideoMerger.App
 
         private static void PaintSwatch(Control button, string hex)
         {
-            var colour = ParseColour(hex);
-            button.Background = new SolidColorBrush(colour);
+            var brush = new SolidColorBrush(ParseColour(hex));
+            // Tombolnya memuat kotak contoh warna sebagai isinya; mewarnai
+            // latar tombol sendiri kalah oleh warna hover tema.
+            var swatch = (button as ContentControl)?.Content as Border;
+            if (swatch != null) swatch.Background = brush;
+            else button.Background = brush;
         }
 
         private static Color ParseColour(string hex)
@@ -2400,6 +2457,7 @@ namespace VideoMerger.App
                        + "Pratinjau lagi untuk membandingkan. Esc menutup.",
                 Margin = new Thickness(0, 8, 0, 0),
                 TextWrapping = TextWrapping.Wrap,
+                Foreground = (Brush)FindResource("TextFillColorPrimaryBrush"),
             };
             var panel = new StackPanel { Margin = new Thickness(12) };
             panel.Children.Add(image);
@@ -2416,6 +2474,7 @@ namespace VideoMerger.App
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 ResizeMode = ResizeMode.NoResize,
                 ShowInTaskbar = false,
+                Background = (Brush)FindResource("ApplicationBackgroundBrush"),
             };
             win.KeyDown += (s, a) => { if (a.Key == Key.Escape) win.Close(); };
             win.Show();

@@ -40,9 +40,31 @@ namespace VideoMerger.App
             return Start(args);
         }
 
+        /// <summary>
+        /// Catatan waktu mulai, hanya bila VMERGE_TIMING=1: menulis "tahap ms"
+        /// ke %TEMP%\vmerge_timing.log. Ada supaya kemunduran waktu buka
+        /// (tema, pemuatan DLL) bisa diukur per tahap, bukan ditebak.
+        /// </summary>
+        private static readonly System.Diagnostics.Stopwatch Clock =
+            System.Diagnostics.Stopwatch.StartNew();
+        private static readonly bool Timing =
+            Environment.GetEnvironmentVariable("VMERGE_TIMING") == "1";
+
+        internal static void Mark(string stage)
+        {
+            if (!Timing) return;
+            try
+            {
+                File.AppendAllText(Path.Combine(Path.GetTempPath(), "vmerge_timing.log"),
+                    stage + " " + Clock.ElapsedMilliseconds + Environment.NewLine);
+            }
+            catch (Exception) { }
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static int Start(string[] args)
         {
+            Mark("main");
             InstallCrashHandler();
 
             if (args != null && args.Length > 0)
@@ -64,7 +86,11 @@ namespace VideoMerger.App
 
             var app = new App();
             app.InitializeComponent();
-            app.Run(new MainWindow());
+            Mark("app-resources");
+            var window = new MainWindow();
+            Mark("window-ctor");
+            window.ContentRendered += (s, e) => Mark("window-rendered");
+            app.Run(window);
             return 0;
         }
 

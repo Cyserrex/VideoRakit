@@ -23,7 +23,7 @@ REM ============================================================
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
-set "VERSION=1.3.0"
+set "VERSION=1.4.0"
 set "SETUP=installer\Output\VideoMerger-%VERSION%-Setup.exe"
 
 echo.

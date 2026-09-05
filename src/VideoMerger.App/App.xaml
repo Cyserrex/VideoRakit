@@ -1,7 +1,18 @@
 <Application xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              x:Class="VideoMerger.App.App">
     <Application.Resources>
-        <ResourceDictionary Source="Theme.xaml"/>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- Tema WPF UI: warna Fluent (terang di sini, diganti mengikuti
+                     Windows saat jendela dibuat) lalu gaya semua kontrol.
+                     Theme.xaml milik kita dimuat TERAKHIR supaya bisa merujuk
+                     kunci warna WPF UI. -->
+                <ui:ThemesDictionary Theme="Light"/>
+                <ui:ControlsDictionary/>
+                <ResourceDictionary Source="Theme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </Application.Resources>
 </Application>
