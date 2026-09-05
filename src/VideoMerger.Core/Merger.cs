@@ -135,6 +135,118 @@ namespace VideoMerger.Core
             return listPath;
         }
 
+        /// <summary>
+        /// Escape nilai untuk berkas ffmetadata: <c>=</c>, <c>;</c>, <c>#</c>
+        /// dan backslash punya arti khusus di sana, dan nama berkas rekaman
+        /// CCTV rutin memuat <c>#</c> atau <c>=</c>. Baris baru dipertahankan
+        /// dengan backslash di depannya; CR dibuang karena ffmpeg tidak
+        /// mengenalnya.
+        /// </summary>
+        public static string EscapeFFMeta(string text)
+        {
+            var sb = new StringBuilder((text ?? "").Length + 8);
+            foreach (char c in text ?? "")
+            {
+                switch (c)
+                {
+                    case '=':
+                    case ';':
+                    case '#':
+                    case '\\':
+                        sb.Append('\\').Append(c);
+                        break;
+                    case '\n':
+                        sb.Append("\\\n");
+                        break;
+                    case '\r':
+                        break;
+                    default:
+                        sb.Append(c);
+                        break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Tulis berkas ffmetadata berisi satu chapter per klip, berjudul nama
+        /// berkasnya, lalu kembalikan jalurnya - atau <c>null</c> bila ada klip
+        /// yang durasinya tidak diketahui. Chapter berdurasi nol membuat ffmpeg
+        /// menolak seluruh muxing, dan penggabungan yang gagal demi hiasan
+        /// bukan pertukaran yang masuk akal.
+        ///
+        /// Batas chapter dihitung dari durasi hasil probe, bukan dari paket
+        /// sebenarnya, jadi bisa meleset beberapa milidetik - cukup untuk
+        /// tombol "chapter berikutnya", dan itu satu-satunya kegunaannya.
+        /// UTF-8 tanpa BOM dengan alasan yang sama seperti daftar concat.
+        /// </summary>
+        public static string WriteChapterMeta(IList<VideoFile> files, string metaPath)
+        {
+            if (files == null || files.Count == 0) return null;
+
+            var sb = new StringBuilder();
+            sb.Append(";FFMETADATA1\n");
+            long cursor = 0;
+            foreach (var f in files)
+            {
+                if (f.Duration <= 0) return null;
+                long end = cursor + (long)Math.Round(f.Duration * 1000);
+                if (end <= cursor) return null;
+
+                sb.Append("[CHAPTER]\nTIMEBASE=1/1000\n")
+                  .Append("START=").Append(cursor.ToString(CultureInfo.InvariantCulture)).Append('\n')
+                  .Append("END=").Append(end.ToString(CultureInfo.InvariantCulture)).Append('\n')
+                  .Append("title=")
+                  .Append(EscapeFFMeta(Path.GetFileNameWithoutExtension(f.Path)))
+                  .Append('\n');
+                cursor = end;
+            }
+            File.WriteAllText(metaPath, sb.ToString(), new UTF8Encoding(false));
+            return metaPath;
+        }
+
+        /// <summary>
+        /// Perintah penyambungan akhir - dipakai jalur cepat maupun tahap kedua
+        /// encode ulang, supaya keduanya tidak bisa menyimpang diam-diam.
+        /// Concat demuxer, salin stream, ditambah chapter bila diminta.
+        /// </summary>
+        private List<string> JoinCmd(string listPath, List<VideoFile> files, string outPath)
+        {
+            string meta = Job.Chapters
+                ? WriteChapterMeta(files, Path.Combine(_tempDir, "chapters.txt"))
+                : null;
+
+            var cmd = new List<string>
+            {
+                Tools.FFmpeg, "-hide_banner", "-y",
+                "-f", "concat", "-safe", "0", "-i", listPath,
+            };
+            if (meta != null) cmd.AddRange(new[] { "-i", meta });
+            cmd.AddRange(new[]
+            {
+                "-c", "copy",
+                "-map", "0",
+                // Dipertahankan karena penyambungan 8 jam bisa mendorong
+                // antrean muxing melewati jendela 10 detik bawaannya lalu
+                // berhenti. Pendampingnya yang biasa (-fflags +genpts,
+                // -avoid_negative_ts) sengaja TIDAK ada di sini: diukur
+                // terhadap ffmpeg 8.1.1, keduanya tidak mengubah apa pun untuk
+                // concat demuxer, termasuk pada H.264 mentah dan pada masukan
+                // yang start time-nya bukan nol.
+                "-max_interleave_delta", "0",
+            });
+            // Indeks 1 hanya benar bila "-i meta" benar-benar ditambahkan di
+            // atas - keduanya dijaga oleh syarat yang sama. -map_chapters
+            // eksplisit: bawaan ffmpeg mengambil chapter dari masukan pertama
+            // yang punya, dan MKV ber-chapter di dalam concat akan menang
+            // diam-diam.
+            if (meta != null)
+                cmd.AddRange(new[] { "-map_metadata", "1", "-map_chapters", "1" });
+            cmd.AddRange(ContainerFlags(outPath));
+            cmd.AddRange(new[] { "-progress", "pipe:1", "-nostats", outPath });
+            return cmd;
+        }
+
         /// <summary>"1/15360" -> 15360. Mengembalikan 0 bila time base tak dikenal.</summary>
         public static int TimescaleOf(string timeBase)
         {
@@ -542,25 +654,8 @@ namespace VideoMerger.Core
                 TotalItems = files.Count,
             });
 
-            var cmd = new List<string>
-            {
-                Tools.FFmpeg, "-hide_banner", "-y",
-                "-f", "concat", "-safe", "0", "-i", listPath,
-                "-c", "copy",
-                "-map", "0",
-                // Dipertahankan karena penyambungan 8 jam bisa mendorong
-                // antrean muxing melewati jendela 10 detik bawaannya lalu
-                // berhenti. Pendampingnya yang biasa (-fflags +genpts,
-                // -avoid_negative_ts) sengaja TIDAK ada di sini: diukur
-                // terhadap ffmpeg 8.1.1, keduanya tidak mengubah apa pun untuk
-                // concat demuxer, termasuk pada H.264 mentah dan pada masukan
-                // yang start time-nya bukan nol.
-                "-max_interleave_delta", "0",
-            };
-            cmd.AddRange(ContainerFlags(outPath));
-            cmd.AddRange(new[] { "-progress", "pipe:1", "-nostats", outPath });
-
-            RunFFmpeg(cmd, total, 0.0, 1.0, Stage.Merging, "Menggabungkan");
+            RunFFmpeg(JoinCmd(listPath, files, outPath),
+                      total, 0.0, 1.0, Stage.Merging, "Menggabungkan");
         }
 
         // -------------------------------------------------- jalur encode ulang --
@@ -728,17 +823,10 @@ namespace VideoMerger.Core
                 SecondsTotal = total,
             });
 
-            var joinCmd = new List<string>
-            {
-                Tools.FFmpeg, "-hide_banner", "-y",
-                "-f", "concat", "-safe", "0", "-i", listPath,
-                "-c", "copy", "-map", "0",
-                "-max_interleave_delta", "0",
-            };
-            joinCmd.AddRange(ContainerFlags(outPath));
-            joinCmd.AddRange(new[] { "-progress", "pipe:1", "-nostats", outPath });
-            RunFFmpeg(joinCmd, total, joinBase, 1.0 - joinBase, Stage.Merging,
-                      "Menyatukan");
+            // "files" yang asli, bukan "ordered": judul chapter harus nama
+            // berkas sumber, bukan norm_0001.
+            RunFFmpeg(JoinCmd(listPath, files, outPath),
+                      total, joinBase, 1.0 - joinBase, Stage.Merging, "Menyatukan");
         }
 
         /// <summary>

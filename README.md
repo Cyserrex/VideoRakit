@@ -15,7 +15,7 @@ Ada dua cara, keduanya sah:
 
 | Berkas | Untuk siapa |
 |---|---|
-| **`VideoMerger-1.2.0-Setup.exe`** — installer | Pemakaian biasa. Membuat pintasan Start Menu / Desktop, terdaftar di *Apps & features*, bisa dihapus rapi. Bisa dipasang **tanpa hak administrator** — pilih "Pasang hanya untuk saya". |
+| **`VideoMerger-1.3.0-Setup.exe`** — installer | Pemakaian biasa. Membuat pintasan Start Menu / Desktop, terdaftar di *Apps & features*, bisa dihapus rapi. Bisa dipasang **tanpa hak administrator** — pilih "Pasang hanya untuk saya". |
 | **`VideoMerger.exe`** — satu file 385 KB, tanpa pasang | Dijalankan dari flashdisk atau folder jaringan, atau di PC yang melarang pemasangan. Tinggal klik dua kali. |
 
 Keduanya tersedia di [halaman Releases](../../releases). Installernya 2,5 MB.
@@ -52,7 +52,8 @@ Keluaran bisa `.mp4`, `.mkv`, `.mov`, `.ts`, `.avi`, `.webm`, `.flv`, `.mpg`.
    - **Pilih Folder** — seluruh isi folder;
    - **Pilih Berkas** — beberapa berkas tertentu saja (Ctrl+klik untuk banyak);
    - **seret dan lepas** berkas atau folder langsung ke tabelnya.
-3. Periksa urutannya di daftar. Ubah lewat **Urutkan** atau geser baris dengan mouse.
+3. Periksa urutannya di daftar. Ubah lewat **Urutkan**, tombol **▲ Naik / ▼ Turun**,
+   atau **seret baris dengan mouse** ke posisi barunya.
 4. Tentukan nama file hasil di kolom **Simpan sebagai**.
 5. Klik **GABUNGKAN VIDEO**.
 
@@ -64,6 +65,19 @@ Keluaran bisa `.mp4`, `.mkv`, `.mov`, `.ts`, `.avi`, `.webm`, `.flv`, `.mpg`.
 Kalau semua video punya format identik (kasus paling umum: satu kamera, satu pengaturan),
 penggabungan berjalan **tanpa encode ulang** — 100 video berdurasi total 8 jam selesai
 dalam hitungan menit, dan kualitasnya sama persis dengan aslinya.
+
+### Chapter di tiap sambungan
+
+Setiap video asal menjadi **satu chapter** di hasil gabungan, berjudul nama
+berkasnya. Rekaman 8 jam dari 100 klip CCTV jadi bisa dilompati per klip: di VLC
+lewat *Playback → Chapter*, di MPC-HC/TV lewat tombol chapter berikutnya. Batas
+chapter dihitung dari durasi tiap klip, jadi bisa meleset beberapa milidetik —
+cukup untuk tombol "lompat", dan itu satu-satunya kegunaannya.
+
+Matikan lewat centang **Tandai chapter di tiap sambungan** atau `--no-chapters` di
+baris perintah. Pada MP4/MOV chapter tersimpan sebagai satu trek data kecil (pemutar
+tidak menampilkannya sebagai stream), pada MKV/WebM tersimpan secara native; TS dan
+AVI tidak mendukung chapter dan mengabaikannya tanpa galat.
 
 ### Sebelum menekan tombol: perkiraan dan penanda
 
@@ -113,7 +127,12 @@ langsung ke dalam gambarnya, sehingga jadi bagian dari video dan tampil di mana 
    atau klik **Ambil dari Berkas**.
 4. Opsional: centang **Atur tampilan subtitle** untuk mengubah font, ukuran, warna,
    dan garis tepi. Tanpa ini, berkas `.ass` mempertahankan gayanya sendiri.
-5. Klik **BAKAR SUBTITLE**.
+5. Tekan **Pratinjau** untuk melihat hasilnya dulu: aplikasi merender **satu frame**
+   pada cue pertama (+0,5 detik) dengan subtitle dan gaya yang sedang dipilih, tanpa
+   meng-encode seluruh video. Jendelanya tidak mengunci — ubah ukuran font, tekan
+   Pratinjau lagi, bandingkan. Font yang salah ketahuan di sini, bukan setelah 50
+   episode selesai dibakar.
+6. Klik **BAKAR SUBTITLE**.
 
 ![Tab Subtitle Permanen](docs/tampilan-hardsub.png)
 
@@ -183,7 +202,12 @@ tidak terpakai.
 | Durasi / Ukuran file | Untuk keperluan khusus. |
 
 Urutan juga bisa diatur manual: pilih baris lalu tekan **▲ Naik** / **▼ Turun**, atau
-seret baris dengan mouse. Baris bisa dicentang/dilepas untuk ikut atau tidak ikut digabung.
+seret baris dengan mouse — lepas di **paruh atas** baris tujuan untuk menyisipkan
+sebelumnya, di **paruh bawah** untuk sesudahnya, atau di area kosong di bawah daftar
+untuk memindahkannya ke akhir. Begitu satu baris digeser, kotak **Urutkan** beralih ke
+*Urutan manual* supaya pemuatan ulang tidak diam-diam mengacak susunan Anda. Klik pada
+kotak centang tetap mencentang, dan klik ganda tetap membuka berkasnya di Explorer.
+Baris bisa dicentang/dilepas untuk ikut atau tidak ikut digabung.
 
 ---
 
@@ -371,6 +395,7 @@ VideoMerger.exe -i "D:\CCTV\Januari" -o "D:\hasil.mp4" --strict
 | `--encoder` | mis. `h264_nvenc`, `h264_qsv`, `h264_amf` |
 | `--strict` | berhenti dengan kode galat 5 kalau ada file yang dilewati (berguna untuk Task Scheduler, supaya 97 dari 100 rekaman tidak diam-diam dianggap sukses) |
 | `--list` | hanya tampilkan daftar |
+| `--no-chapters` | jangan tulis chapter per video asal di hasil gabungan |
 | `--full-speed` | pakai prioritas normal. Bawaannya di bawah normal supaya komputer tetap bisa dipakai selama render — pakai ini di mesin yang memang khusus merender |
 
 ### Hardsub dari baris perintah
@@ -420,7 +445,7 @@ Lalu:
 
 ```bat
 build.bat          REM bangun saja
-build.bat test     REM bangun lalu jalankan 159 tes
+build.bat test     REM bangun lalu jalankan 189 tes
 ```
 
 Hasilnya `dist\VideoMerger.exe`, **satu berkas 385 KB**.
@@ -450,7 +475,7 @@ build_installer.bat
 ```
 
 Skrip ini membangun exe-nya dulu, lalu mengompilasi
-`installer\Output\VideoMerger-1.2.0-Setup.exe` (±2,5 MB). Inno Setup dicari di
+`installer\Output\VideoMerger-1.3.0-Setup.exe` (±2,5 MB). Inno Setup dicari di
 Program Files maupun di `%LOCALAPPDATA%\Programs` (lokasi yang dipakai winget kalau
 dipasang tanpa hak admin), jadi tidak perlu ada di PATH.
 
@@ -466,7 +491,7 @@ Set `VMERGE_NOPAUSE=1` supaya skrip tidak berhenti menunggu tombol (dipakai CI).
 Uji installer tanpa mengklik apa pun:
 
 ```bat
-VideoMerger-1.2.0-Setup.exe /VERYSILENT /CURRENTUSER /DIR=C:\uji\vm
+VideoMerger-1.3.0-Setup.exe /VERYSILENT /CURRENTUSER /DIR=C:\uji\vm
 C:\uji\vm\unins000.exe /VERYSILENT
 ```
 
@@ -476,7 +501,7 @@ C:\uji\vm\unins000.exe /VERYSILENT
 dotnet run --project src\VideoMerger.Tests -c Release
 ```
 
-159 tes, semuanya menjalankan FFmpeg sungguhan. Beberapa di antaranya lebih dulu
+189 tes, semuanya menjalankan FFmpeg sungguhan. Beberapa di antaranya lebih dulu
 **membuktikan** kerusakannya nyata sebelum memeriksa bahwa aplikasi menolaknya.
 
 Tes hardsub-nya juga tidak percaya pada kode keluar: video sumbernya **hitam polos**,
@@ -513,7 +538,7 @@ src/
     Rows.cs                 pembungkus baris tabel (INotifyPropertyChanged)
     Cli.cs                  antarmuka baris perintah
     EmbeddedAssemblies.cs   memuat Core.dll dari dalam exe
-  VideoMerger.Tests/        159 tes, semuanya menjalankan FFmpeg sungguhan
+  VideoMerger.Tests/        189 tes, semuanya menjalankan FFmpeg sungguhan
 build.bat                   bangun exe
 build_installer.bat         bangun exe + installer
 installer/setup.iss         skrip Inno Setup

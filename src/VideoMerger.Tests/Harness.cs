@@ -99,6 +99,59 @@ namespace VideoMerger.Tests
             return lines;
         }
 
+        /// <summary>
+        /// Daftar chapter (detik mulai, judul) hasil ffprobe. Format
+        /// <c>flat</c> dipilih karena satu baris per nilai bisa dipilah tanpa
+        /// pustaka JSON - proyek tes tidak mereferensikan System.Web.Extensions.
+        /// Nilai string di sana dibungkus kutip ganda dan di-escape backslash.
+        /// </summary>
+        public static List<KeyValuePair<double, string>> Chapters(string path)
+        {
+            var res = Shell.RunCapture(new[]
+            {
+                Tools.FFprobe, "-v", "error", "-show_chapters", "-of", "flat", path,
+            }, 60);
+
+            var starts = new SortedDictionary<int, double>();
+            var titles = new Dictionary<int, string>();
+            foreach (string raw in (res.StdOut ?? "").Split('\n'))
+            {
+                // chapters.chapter.0.start_time="0.000000"
+                // chapters.chapter.0.tags.title="rekam_01"
+                string line = raw.Trim();
+                if (!line.StartsWith("chapters.chapter.", StringComparison.Ordinal)) continue;
+                int eq = line.IndexOf('=');
+                if (eq < 0) continue;
+                string key = line.Substring(0, eq);
+                string val = line.Substring(eq + 1).Trim();
+                if (val.Length >= 2 && val[0] == '"' && val[val.Length - 1] == '"')
+                    val = val.Substring(1, val.Length - 2)
+                             .Replace("\\\"", "\"").Replace("\\\\", "\\");
+
+                string[] parts = key.Split('.');
+                int idx;
+                if (parts.Length < 4 || !int.TryParse(parts[2], out idx)) continue;
+                if (key.EndsWith(".start_time", StringComparison.Ordinal))
+                {
+                    double d;
+                    if (double.TryParse(val, NumberStyles.Float,
+                                        CultureInfo.InvariantCulture, out d))
+                        starts[idx] = d;
+                }
+                else if (key.EndsWith(".tags.title", StringComparison.Ordinal))
+                    titles[idx] = val;
+            }
+
+            var list = new List<KeyValuePair<double, string>>();
+            foreach (var kv in starts)
+            {
+                string title;
+                list.Add(new KeyValuePair<double, string>(
+                    kv.Value, titles.TryGetValue(kv.Key, out title) ? title : ""));
+            }
+            return list;
+        }
+
         public static int SubtitleStreamCount(string path)
         {
             var res = Shell.RunCapture(new[]

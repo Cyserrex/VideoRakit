@@ -33,11 +33,13 @@ namespace VideoMerger.Core
                 { "sort_key", "Name" },
                 { "sort_desc", "false" },
                 { "merge_mode", "Auto" },
-                { "output_container", ".mp4" },
                 { "crf", "23" },
                 { "preset", "veryfast" },
                 { "hwaccel_encoder", "" },
                 { "faststart", "true" },
+                // Satu chapter per video asal, berjudul nama berkasnya, supaya
+                // rekaman 8 jam masih bisa dilompati per klip di pemutar.
+                { "chapters", "true" },
                 { "window_width", "1120" },
                 { "window_height", "760" },
                 { "window_maximized", "false" },
@@ -61,8 +63,6 @@ namespace VideoMerger.Core
                 // perbedaan besar saat penggunanya tetap memakai laptopnya:
                 // tanpa ini seluruh mesin tersendat selama render.
                 { "background_priority", "true" },
-                // Animasi WPF dimatikan pada mesin tanpa akselerasi grafis.
-                { "reduce_effects", "auto" },
 
                 // -- hardsub -------------------------------------------------
                 { "hardsub_input_dir", "" },

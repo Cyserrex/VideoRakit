@@ -29,6 +29,7 @@ namespace VideoMerger.App
             public bool Strict;
             public bool List;
             public bool NoFaststart;
+            public bool NoChapters;
             public bool FullSpeed;
 
             public bool Hardsub;
@@ -68,6 +69,7 @@ namespace VideoMerger.App
                     case "--strict": o.Strict = true; break;
                     case "--list": o.List = true; break;
                     case "--no-faststart": o.NoFaststart = true; break;
+                    case "--no-chapters": o.NoChapters = true; break;
                     case "--full-speed": o.FullSpeed = true; break;
                     case "--hardsub": o.Hardsub = true; break;
                     case "--sub-file": o.SubFile = next(); break;
@@ -198,6 +200,7 @@ namespace VideoMerger.App
                 Target = new TargetSpec { Crf = o.Crf, Preset = o.Preset },
                 HwaccelEncoder = o.Encoder,
                 Faststart = !o.NoFaststart,
+                Chapters = !o.NoChapters,
             };
 
             var reporter = new Reporter();
@@ -506,6 +509,7 @@ namespace VideoMerger.App
             Console.WriteLine("      --strict         gagal kalau ada berkas dilewati");
             Console.WriteLine("      --list           tampilkan daftar saja");
             Console.WriteLine("      --no-faststart   jangan pindahkan indeks MP4 ke depan");
+            Console.WriteLine("      --no-chapters    jangan tulis chapter di tiap sambungan");
             Console.WriteLine("      --full-speed     pakai prioritas normal (bawaan: di bawah");
             Console.WriteLine("                       normal, supaya komputer tetap bisa dipakai)");
             Console.WriteLine();

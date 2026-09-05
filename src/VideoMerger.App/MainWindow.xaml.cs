@@ -14,6 +14,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using System.Windows.Threading;
 using VideoMerger.Core;
@@ -46,6 +47,12 @@ namespace VideoMerger.App
         private CancellationTokenSource _scanCancel = new CancellationTokenSource();
         private bool _busy;
         private string _resultPath = "";
+
+        // Seret baris untuk mengurutkan. Format khusus supaya bisa dibedakan
+        // dari berkas yang dijatuhkan dari Explorer ke tabel yang sama.
+        private const string RowFormat = "VideoMerger.Row";
+        private Point _dragStart;
+        private int _dragFrom = -1;
 
         // Urutan terakhir yang benar-benar dipilih pengguna. Pilihan di kotak
         // berubah jadi "Urutan manual" begitu satu baris digeser, dan
@@ -141,6 +148,7 @@ namespace VideoMerger.App
             CmbMode.SelectedItem = Labels.Of(_settings.MergeMode);
             ChkBackgroundPriority.IsChecked = _settings.GetBool("background_priority");
             Shell.BackgroundPriority = _settings.GetBool("background_priority");
+            ChkChapters.IsChecked = _settings.GetBool("chapters");
 
             TxtFolder.Text = _settings["last_input_dir"];
             ChkRecursive.IsChecked = _settings.GetBool("recursive");
@@ -607,6 +615,12 @@ namespace VideoMerger.App
             _settings.Save();
         }
 
+        private void OnChaptersChanged(object sender, RoutedEventArgs e)
+        {
+            _settings.Set("chapters", ChkChapters.IsChecked == true);
+            _settings.Save();
+        }
+
         // ------------------------------------------- pembaruan FFmpeg --
         private void OnCheckFFmpegUpdate(object sender, RoutedEventArgs e)
         {
@@ -1054,15 +1068,111 @@ namespace VideoMerger.App
         /// ada pekerjaan berjalan - daftar yang berubah di tengah proses
         /// membuat yang ditampilkan tidak lagi menggambarkan yang dikerjakan.
         /// </summary>
+        // ------------------------------------------- seret baris (urutkan) --
+        /// <summary>
+        /// Leluhur bertipe T dari sebuah elemen. Sumber klik bisa berupa Run
+        /// di dalam TextBlock - bukan Visual - sehingga VisualTreeHelper
+        /// sendirian akan melempar; pohon logis dipakai untuk kasus itu.
+        /// </summary>
+        private static T Ancestor<T>(DependencyObject node) where T : DependencyObject
+        {
+            while (node != null && !(node is T))
+                node = node is Visual || node is System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(node)
+                    : LogicalTreeHelper.GetParent(node);
+            return node as T;
+        }
+
+        private void OnGridMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            _dragFrom = -1;
+            if (_busy) return;
+            var origin = e.OriginalSource as DependencyObject;
+            // Klik pada kotak centang harus tetap mencentang, bukan menyeret.
+            if (Ancestor<CheckBox>(origin) != null) return;
+            var cell = Ancestor<DataGridCell>(origin);
+            if (cell != null && cell.Column != null && cell.Column.DisplayIndex == 0) return;
+            var row = Ancestor<DataGridRow>(origin);
+            if (row == null) return;
+
+            _dragFrom = GridFiles.ItemContainerGenerator.IndexFromContainer(row);
+            _dragStart = e.GetPosition(GridFiles);
+            // Sengaja TIDAK e.Handled: klik biasa, Ctrl/Shift-klik, dan klik
+            // ganda (buka di Explorer) harus tetap berjalan seperti biasa.
+        }
+
+        private void OnGridMouseMove(object sender, MouseEventArgs e)
+        {
+            if (_dragFrom < 0 || e.LeftButton != MouseButtonState.Pressed) return;
+            var delta = e.GetPosition(GridFiles) - _dragStart;
+            if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance
+                && Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance)
+                return;
+
+            int from = _dragFrom;
+            _dragFrom = -1;   // satu seretan per tekanan tombol
+            DragDrop.DoDragDrop(GridFiles, new DataObject(RowFormat, from),
+                                DragDropEffects.Move);
+        }
+
+        private void OnGridMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            _dragFrom = -1;
+        }
+
+        private void DropRow(DragEventArgs e)
+        {
+            int from = (int)e.Data.GetData(RowFormat);
+            if (from < 0 || from >= _rows.Count) return;
+
+            int to = _rows.Count - 1;   // area kosong di bawah daftar = ke akhir
+            var target = Ancestor<DataGridRow>(e.OriginalSource as DependencyObject);
+            if (target != null)
+            {
+                to = GridFiles.ItemContainerGenerator.IndexFromContainer(target);
+                // Paruh bawah baris tujuan = sisipkan SESUDAHNYA. Tanpa ini
+                // sebuah baris tidak pernah bisa diletakkan di bawah baris
+                // terakhir.
+                if (e.GetPosition(target).Y > target.ActualHeight / 2) to++;
+                // Indeks bergeser satu setelah baris asalnya dicabut.
+                if (to > from) to--;
+            }
+            if (to < 0) to = 0;
+            if (to > _rows.Count - 1) to = _rows.Count - 1;
+            if (to == from) return;
+
+            // ObservableCollection.Move: DataGrid memindahkan barisnya tanpa
+            // membangun ulang seluruh tabel.
+            _rows.Move(from, to);
+            CmbSort.SelectedItem = Labels.Of(SortBy.Manual);
+            Renumber();
+
+            GridFiles.SelectedItems.Clear();
+            GridFiles.SelectedItems.Add(_rows[to]);
+            GridFiles.ScrollIntoView(_rows[to]);
+        }
+
         private void OnDragOverFiles(object sender, DragEventArgs e)
         {
-            bool ok = !_busy && e.Data.GetDataPresent(DataFormats.FileDrop);
-            e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+            if (_busy)
+                e.Effects = DragDropEffects.None;
+            else if (e.Data.GetDataPresent(RowFormat))
+                e.Effects = DragDropEffects.Move;
+            else if (e.Data.GetDataPresent(DataFormats.FileDrop))
+                e.Effects = DragDropEffects.Copy;
+            else
+                e.Effects = DragDropEffects.None;
             e.Handled = true;
         }
 
         private void OnDropFiles(object sender, DragEventArgs e)
         {
+            if (e.Data.GetDataPresent(RowFormat))
+            {
+                DropRow(e);
+                return;
+            }
+
             var dropped = DroppedPaths(e);
             if (dropped == null) return;
 
@@ -1756,6 +1866,7 @@ namespace VideoMerger.App
                 Target = new TargetSpec { Crf = crf, Preset = _settings["preset"] },
                 HwaccelEncoder = encoder,
                 Faststart = _settings.GetBool("faststart"),
+                Chapters = _settings.GetBool("chapters"),
             };
 
             var merger = new Merger(_tools, job, Report, AppendLog);
@@ -1974,11 +2085,13 @@ namespace VideoMerger.App
             if (targets.Count == 0)
             {
                 CmbSubSource.IsEnabled = false;
+                BtnPreview.IsEnabled = false;
                 CmbSubSource.SelectionChanged += OnSubSourceChanged;
                 return;
             }
 
             var item = targets[0].Item;
+            BtnPreview.IsEnabled = item.HasSource;
             _sourceOptions = OptionsFor(item);
             foreach (var option in _sourceOptions) CmbSubSource.Items.Add(option.Item1);
             CmbSubSource.IsEnabled = _sourceOptions.Count > 0;
@@ -2055,6 +2168,7 @@ namespace VideoMerger.App
                 item.Selected = true;
                 targets[index].Refresh();
             }
+            BtnPreview.IsEnabled = targets.Count > 0 && targets[0].Item.HasSource;
             UpdateSubSummary();
         }
 
@@ -2138,6 +2252,123 @@ namespace VideoMerger.App
             if (!string.IsNullOrEmpty(folder)) TxtOutDir.Text = folder;
         }
 
+        /// <summary>
+        /// Gaya subtitle persis seperti yang tampil di panel. Satu-satunya
+        /// sumber untuk pembakaran maupun pratinjau - kalau keduanya merakit
+        /// gayanya sendiri-sendiri, pratinjau berhenti menjadi janji.
+        /// </summary>
+        private SubtitleStyle CurrentStyle()
+        {
+            return new SubtitleStyle
+            {
+                Enabled = ChkStyle.IsChecked == true,
+                Font = (CmbFont.SelectedItem as string) ?? "Arial",
+                Size = ParseInt(TxtSubSize.Text, 24, 8, 200),
+                Primary = _settings["sub_primary"],
+                OutlineColor = _settings["sub_outline_color"],
+                Outline = _settings.GetDouble("sub_outline"),
+                Bold = ChkBold.IsChecked == true,
+                MarginV = _settings.GetInt("sub_margin_v", 0, 400),
+            };
+        }
+
+        /// <summary>
+        /// Render satu frame dengan subtitle terbakar lalu tampilkan. Font,
+        /// ukuran, dan warna yang salah seharusnya ketahuan di sini, bukan
+        /// setelah 50 episode selesai di-encode.
+        /// </summary>
+        private void OnSubPreview(object sender, RoutedEventArgs e)
+        {
+            if (BusyGuard()) return;
+            if (!EnsureFFmpeg()) return;
+
+            var row = GridSubs.SelectedItems.Cast<SubRow>().FirstOrDefault();
+            if (row == null || !row.Item.HasSource)
+            {
+                MessageBox.Show(
+                    "Pilih satu baris yang sudah punya subtitle untuk dipratinjau.",
+                    AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var item = row.Item;
+            var style = CurrentStyle();
+            var tools = _tools;
+            SetBusy(true, "Membuat pratinjau...");
+            // Tidak ada FFmpegTask yang bisa dibatalkan di sini - satu frame
+            // selesai dalam hitungan detik - jadi tombol Batalkan dimatikan,
+            // bukan dibiarkan hidup tanpa efek.
+            BtnCancel.IsEnabled = false;
+
+            Task.Run(() =>
+            {
+                double at;
+                string error;
+                byte[] png = Hardsubber.RenderPreview(tools, item, style, out at, out error);
+                Dispatcher.Invoke(() =>
+                {
+                    SetBusy(false, png != null ? "Pratinjau siap." : "Pratinjau gagal.");
+                    if (png == null)
+                        MessageBox.Show(error, AppInfo.Name, MessageBoxButton.OK,
+                                        MessageBoxImage.Error);
+                    else
+                        ShowPreview(png, item.Video.Name, at);
+                });
+            });
+        }
+
+        private void ShowPreview(byte[] png, string name, double atSecond)
+        {
+            // OnLoad + Freeze: gambar hidup di memori, bukan di berkas - folder
+            // kerjanya sudah dihapus saat kita sampai di sini.
+            var bitmap = new BitmapImage();
+            using (var stream = new MemoryStream(png))
+            {
+                bitmap.BeginInit();
+                bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                bitmap.StreamSource = stream;
+                bitmap.EndInit();
+            }
+            bitmap.Freeze();
+
+            var area = SystemParameters.WorkArea;
+            var image = new Image
+            {
+                Source = bitmap,
+                Stretch = Stretch.Uniform,
+                StretchDirection = StretchDirection.DownOnly,
+                MaxWidth = area.Width * 0.8 - 24,
+                MaxHeight = area.Height * 0.8 - 80,
+            };
+            var caption = new TextBlock
+            {
+                Text = name + "  |  detik "
+                       + atSecond.ToString("0.0", CultureInfo.InvariantCulture)
+                       + "  |  gaya yang sedang dipilih. Ubah gaya lalu tekan "
+                       + "Pratinjau lagi untuk membandingkan. Esc menutup.",
+                Margin = new Thickness(0, 8, 0, 0),
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var panel = new StackPanel { Margin = new Thickness(12) };
+            panel.Children.Add(image);
+            panel.Children.Add(caption);
+
+            // Non-modal dengan sengaja: pengguna ingin mengubah ukuran font di
+            // jendela utama sambil membandingkannya dengan pratinjau ini.
+            var win = new Window
+            {
+                Title = "Pratinjau hardsub - " + name,
+                Owner = this,
+                Content = panel,
+                SizeToContent = SizeToContent.WidthAndHeight,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+            };
+            win.KeyDown += (s, a) => { if (a.Key == Key.Escape) win.Close(); };
+            win.Show();
+        }
+
         private void StartHardsub()
         {
             if (_busy) return;
@@ -2215,17 +2446,7 @@ namespace VideoMerger.App
                 OutputDir = outDir,
                 Suffix = suffix,
                 Container = (CmbContainer.SelectedItem as string) ?? ".mp4",
-                Style = new SubtitleStyle
-                {
-                    Enabled = ChkStyle.IsChecked == true,
-                    Font = (CmbFont.SelectedItem as string) ?? "Arial",
-                    Size = ParseInt(TxtSubSize.Text, 24, 8, 200),
-                    Primary = _settings["sub_primary"],
-                    OutlineColor = _settings["sub_outline_color"],
-                    Outline = _settings.GetDouble("sub_outline"),
-                    Bold = ChkBold.IsChecked == true,
-                    MarginV = _settings.GetInt("sub_margin_v", 0, 400),
-                },
+                Style = CurrentStyle(),
                 Target = new TargetSpec { Crf = crf, Preset = _settings["preset"] },
                 HwaccelEncoder = encoder,
                 CopyAudio = ChkCopyAudio.IsChecked == true,

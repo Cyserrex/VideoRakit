@@ -13,7 +13,7 @@ namespace VideoMerger.Core
     {
         public const string Name = "Video Merger";
         public const string Id = "vmerge";
-        public const string Version = "1.2.0";
+        public const string Version = "1.3.0";
 
         /// <summary>
         /// Ekstensi yang dianggap video saat memindai folder. Sengaja luas:
@@ -272,6 +272,8 @@ namespace VideoMerger.Core
         public string HwaccelEncoder = "";   // "" = perangkat lunak
         public bool Overwrite = true;
         public bool Faststart = true;
+        /// <summary>Tulis satu chapter per video asal pada hasil gabungan.</summary>
+        public bool Chapters = true;
 
         public double TotalDuration
         {

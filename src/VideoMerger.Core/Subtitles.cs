@@ -297,6 +297,65 @@ namespace VideoMerger.Core
         private static string SafeName(int slot, string ext)
             => "sub" + slot.ToString("0000", CultureInfo.InvariantCulture) + ext;
 
+        // ------------------------------------------------ cue pertama --
+        /// <summary>
+        /// Baca stempel waktu subtitle menjadi detik: "0:01:02.50" gaya ASS,
+        /// "00:01:02,500" gaya SRT, atau "01:02.500" gaya VTT tanpa jam.
+        /// -1 bila tidak terbaca.
+        /// </summary>
+        public static double ParseClock(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return -1;
+            string[] parts = text.Trim().Replace(',', '.').Split(':');
+            if (parts.Length < 2 || parts.Length > 3) return -1;
+            double total = 0;
+            foreach (string part in parts)
+            {
+                double value;
+                if (!double.TryParse(part.Trim(), NumberStyles.Float,
+                                     CultureInfo.InvariantCulture, out value)
+                    || value < 0)
+                    return -1;
+                total = total * 60 + value;
+            }
+            return total;
+        }
+
+        /// <summary>
+        /// Detik cue paling awal di berkas subtitle teks, atau -1 bila tidak
+        /// ada. Dipakai pratinjau untuk memilih frame yang benar-benar memuat
+        /// teks: frame acak di tengah film sering jatuh di jeda tanpa dialog,
+        /// dan pratinjau kosong tidak menjawab "bagaimana tampilannya".
+        /// Diambil yang PALING AWAL, bukan baris pertama, karena baris
+        /// Dialogue di berkas .ass tidak selalu urut waktu.
+        /// </summary>
+        public static double FirstCueStart(string path)
+        {
+            string[] lines;
+            try { lines = File.ReadAllLines(path); }   // BOM dikenali otomatis
+            catch (Exception) { return -1; }
+
+            double best = -1;
+            foreach (string raw in lines)
+            {
+                string line = raw.Trim();
+                double t = -1;
+                if (line.StartsWith("Dialogue:", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Dialogue: 0,0:00:00.20,0:00:04.80,Default,,0,0,0,,Teks
+                    string[] fields = line.Substring(9).Split(',');
+                    if (fields.Length > 2) t = ParseClock(fields[1]);
+                }
+                else
+                {
+                    int arrow = line.IndexOf("-->", StringComparison.Ordinal);
+                    if (arrow > 0) t = ParseClock(line.Substring(0, arrow));
+                }
+                if (t >= 0 && (best < 0 || t < best)) best = t;
+            }
+            return best;
+        }
+
         private static BurnPlan PlanFromFile(string path, string workDir,
                                              SubtitleStyle style, int slot)
         {

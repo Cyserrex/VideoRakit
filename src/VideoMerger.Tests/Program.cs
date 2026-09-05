@@ -38,6 +38,7 @@ namespace VideoMerger.Tests
                 new KeyValuePair<string, Action>("progres", TestProgress),
                 new KeyValuePair<string, Action>("mode hemat", TestSmartSelection),
                 new KeyValuePair<string, Action>("keluaran bersih", TestCleanOutput),
+                new KeyValuePair<string, Action>("chapter", TestChapters),
                 new KeyValuePair<string, Action>("hardsub", TestHardsub),
                 new KeyValuePair<string, Action>("pengaturan", TestSettings),
                 new KeyValuePair<string, Action>("encoder", TestEncoderSelection),
@@ -609,6 +610,126 @@ namespace VideoMerger.Tests
             }
         }
 
+        // ======================================================= [9b] chapter
+        /// <summary>
+        /// Chapter di tiap sambungan. Ditulis lewat berkas ffmetadata terpisah,
+        /// jadi ada dua cara gagal diam-diam: escape yang salah mengubah judul
+        /// (atau membuat ffmpeg berhenti membaca berkasnya), dan indeks masukan
+        /// yang salah membuat -map_chapters mengambil dari sumber yang keliru.
+        /// Semua diperiksa dari berkas hasil, di ketiga mode dan dua kontainer.
+        /// </summary>
+        private static void TestChapters()
+        {
+            Console.WriteLine("\n[9b] Chapter di tiap sambungan");
+
+            Check("escape ffmetadata untuk = ; # dan backslash",
+                  Merger.EscapeFFMeta("a=b;c#d\\e") == "a\\=b\\;c\\#d\\\\e",
+                  Merger.EscapeFFMeta("a=b;c#d\\e"));
+            Check("escape ffmetadata mempertahankan baris baru",
+                  Merger.EscapeFFMeta("x\r\ny") == "x\\\ny", "");
+
+            string folder = Path.Combine(_work, "chapter");
+            Directory.CreateDirectory(folder);
+            // Nama yang memuat karakter khusus ffmetadata - rekaman CCTV
+            // sungguhan sering diberi nama seperti ini.
+            string[] names = { "rekam_01", "rekam=02", "rekam#03", "rekam_04" };
+            var files = new List<VideoFile>();
+            foreach (string name in names)
+                files.Add(Probed(Make(Path.Combine(folder, name + ".mp4"),
+                    BaseSource("320x240", "25", "2"))));
+
+            // Klip tanpa durasi harus mematikan chapter, bukan mematikan proses.
+            Check("durasi tak diketahui membatalkan chapter tanpa galat",
+                  Merger.WriteChapterMeta(
+                      new List<VideoFile> { new VideoFile { Path = "x.mp4", Duration = 0 } },
+                      Path.Combine(folder, "meta_kosong.txt")) == null, "");
+
+            // -- mode salin, MP4 ---------------------------------------------
+            string copyOut = Path.Combine(folder, "salin.mp4");
+            var copyJob = new MergeJob
+            {
+                Files = files, OutputPath = copyOut, Mode = MergeMode.Copy,
+            };
+            new Merger(Tools, copyJob, Silent, Quiet).Run();
+            var ch = Chapters(copyOut);
+            Check("mode salin MP4: satu chapter per klip",
+                  ch.Count == 4, ch.Count + " chapter");
+            Check("judul chapter dengan '=' utuh",
+                  ch.Count > 1 && ch[1].Value == "rekam=02",
+                  ch.Count > 1 ? ch[1].Value : "-");
+            Check("judul chapter dengan '#' utuh",
+                  ch.Count > 2 && ch[2].Value == "rekam#03",
+                  ch.Count > 2 ? ch[2].Value : "-");
+            Check("chapter ke-2 mulai di detik 2",
+                  ch.Count > 1 && Math.Abs(ch[1].Key - 2.0) < 0.3,
+                  ch.Count > 1 ? ch[1].Key.ToString("0.000", CultureInfo.InvariantCulture) : "-");
+            Check("chapter ke-4 mulai di detik 6",
+                  ch.Count > 3 && Math.Abs(ch[3].Key - 6.0) < 0.5,
+                  ch.Count > 3 ? ch[3].Key.ToString("0.000", CultureInfo.InvariantCulture) : "-");
+            // Muxer MP4 menyimpan chapter sebagai trek teks tambahan; itu tidak
+            // boleh mengubah durasi maupun memunculkan peringatan saat dibaca.
+            Check("durasi hasil ber-chapter tetap 8 detik",
+                  Math.Abs(RealDuration(copyOut) - 8.0) < 0.3,
+                  RealDuration(copyOut).ToString("0.000", CultureInfo.InvariantCulture));
+            var warn = DecodeWarnings(copyOut);
+            Check("trek chapter MP4 tidak memunculkan peringatan baca ulang",
+                  warn.Count == 0, warn.Count > 0 ? warn[0] : "");
+
+            // -- mode salin, MKV ---------------------------------------------
+            string mkvOut = Path.Combine(folder, "salin.mkv");
+            new Merger(Tools, new MergeJob
+            {
+                Files = files, OutputPath = mkvOut, Mode = MergeMode.Copy,
+            }, Silent, Quiet).Run();
+            var chMkv = Chapters(mkvOut);
+            Check("mode salin MKV: satu chapter per klip",
+                  chMkv.Count == 4, chMkv.Count + " chapter");
+            Check("MKV: judul chapter pertama benar",
+                  chMkv.Count > 0 && chMkv[0].Value == "rekam_01",
+                  chMkv.Count > 0 ? chMkv[0].Value : "-");
+
+            // -- encode ulang: judul harus nama asli, bukan norm_0001 ----------
+            string reOut = Path.Combine(folder, "ulang.mp4");
+            new Merger(Tools, new MergeJob
+            {
+                Files = files, OutputPath = reOut, Mode = MergeMode.Reencode,
+                Target = new TargetSpec { Preset = "ultrafast" },
+            }, Silent, Quiet).Run();
+            var chRe = Chapters(reOut);
+            Check("encode ulang: satu chapter per klip",
+                  chRe.Count == 4, chRe.Count + " chapter");
+            Check("encode ulang: judul memakai nama berkas asli",
+                  chRe.Count > 2 && chRe[2].Value == "rekam#03",
+                  chRe.Count > 2 ? chRe[2].Value : "-");
+            Check("encode ulang: chapter ke-2 mulai di detik 2",
+                  chRe.Count > 1 && Math.Abs(chRe[1].Key - 2.0) < 0.3,
+                  chRe.Count > 1 ? chRe[1].Key.ToString("0.000", CultureInfo.InvariantCulture) : "-");
+
+            // -- mode hemat (campuran salin + encode) ----------------------------
+            var smartFiles = new List<VideoFile>(files);
+            smartFiles.Insert(1, Probed(Make(Path.Combine(folder, "beda.mp4"),
+                BaseSource("640x480", "25", "2"))));
+            string smartOut = Path.Combine(folder, "hemat.mp4");
+            new Merger(Tools, new MergeJob
+            {
+                Files = smartFiles, OutputPath = smartOut, Mode = MergeMode.Smart,
+                Target = new TargetSpec { Preset = "ultrafast" },
+            }, Silent, Quiet).Run();
+            var chSmart = Chapters(smartOut);
+            Check("mode hemat: jumlah chapter = jumlah klip",
+                  chSmart.Count == smartFiles.Count, chSmart.Count + " chapter");
+
+            // -- bendera mati benar-benar menghentikan penulisan ---------------
+            string offOut = Path.Combine(folder, "tanpa.mp4");
+            new Merger(Tools, new MergeJob
+            {
+                Files = files, OutputPath = offOut, Mode = MergeMode.Copy,
+                Chapters = false,
+            }, Silent, Quiet).Run();
+            Check("Chapters=false: tidak ada chapter",
+                  Chapters(offOut).Count == 0, Chapters(offOut).Count + " chapter");
+        }
+
         // ======================================================== [10] hardsub
         private const string SrtText =
             "1\n00:00:00,200 --> 00:00:04,800\nSUBTITLE UJI COBA\n\n";
@@ -731,6 +852,62 @@ namespace VideoMerger.Tests
                       big > small * 1.3, "besar=" + big + " kecil=" + small);
             }
 
+            // -- pratinjau satu frame -------------------------------------------
+            Check("stempel waktu gaya SRT terbaca",
+                  Math.Abs(Subtitles.ParseClock("00:00:00,200") - 0.2) < 0.001, "");
+            Check("stempel waktu gaya ASS terbaca",
+                  Math.Abs(Subtitles.ParseClock("0:01:02.50") - 62.5) < 0.001, "");
+            Check("stempel waktu rusak ditolak", Subtitles.ParseClock("abc") < 0, "");
+            double firstCue = Subtitles.FirstCueStart(srt);
+            Check("cue pertama .srt ditemukan", Math.Abs(firstCue - 0.2) < 0.001,
+                  firstCue.ToString("0.000", CultureInfo.InvariantCulture));
+
+            int prevDirsBefore = Directory.GetDirectories(
+                Path.GetTempPath(), "vmerge_prev_*").Length;
+            double at;
+            string previewError;
+            byte[] png = Hardsubber.RenderPreview(Tools,
+                new HardsubItem { Video = plain, ExternalPath = srt },
+                new SubtitleStyle { Enabled = true, Size = 48, Primary = "#FFFFFF" },
+                out at, out previewError);
+            Check("pratinjau dari .srt terpisah berhasil", png != null, previewError);
+            if (png != null)
+            {
+                Check("pratinjau berformat PNG",
+                      png.Length > 8 && png[0] == 0x89 && png[1] == 0x50
+                      && png[2] == 0x4E && png[3] == 0x47, png.Length + " byte");
+                // Cue uji berlangsung 0,2-4,8 detik; frame di luar itu kosong.
+                Check("frame pratinjau jatuh di dalam rentang cue",
+                      at >= 0.2 && at <= 4.8,
+                      at.ToString("0.000", CultureInfo.InvariantCulture));
+                string pngPath = Path.Combine(folder, "pratinjau.png");
+                File.WriteAllBytes(pngPath, png);
+                double litPreview = Brightest(pngPath);
+                // Inilah yang menangkap -copyts yang terlewat: tanpa itu ffmpeg
+                // menggambar cue pada t=0 dan frame-nya hitam polos.
+                Check("frame pratinjau benar-benar memuat teks", litPreview > 150,
+                      "YMAX=" + litPreview);
+            }
+
+            byte[] pngEmbedded = Hardsubber.RenderPreview(Tools,
+                new HardsubItem { Video = video, Track = tracks[0], Tracks = tracks },
+                new SubtitleStyle(), out at, out previewError);
+            Check("pratinjau dari trek tertanam berhasil", pngEmbedded != null,
+                  previewError);
+            if (pngEmbedded != null)
+            {
+                string pngPath = Path.Combine(folder, "pratinjau_trek.png");
+                File.WriteAllBytes(pngPath, pngEmbedded);
+                double litEmbedded = Brightest(pngPath);
+                Check("teks trek tertanam tampak di pratinjau dengan gaya bawaan",
+                      litEmbedded > 150, "YMAX=" + litEmbedded);
+            }
+            int prevDirsAfter = Directory.GetDirectories(
+                Path.GetTempPath(), "vmerge_prev_*").Length;
+            Check("folder kerja pratinjau dibersihkan",
+                  prevDirsAfter <= prevDirsBefore,
+                  prevDirsAfter + " vs " + prevDirsBefore);
+
             // -- menolak menimpa masukannya sendiri -----------------------------
             var sameJob = new HardsubJob
             {
@@ -807,6 +984,15 @@ namespace VideoMerger.Tests
                   new AppSettingsProbe("ya").Value, "");
             Check("bool menolak sampah",
                   !new AppSettingsProbe("mungkin").Value, "");
+
+            // Kunci yang tidak dirujuk kode mana pun dibuang pada 1.3.0. Kalau
+            // salah satunya terselip kembali, indexer berhenti mengembalikan
+            // string kosong dan tes ini yang menangkapnya.
+            var fresh = new AppSettings();
+            Check("kunci mati output_container sudah tidak ada",
+                  fresh["output_container"] == "", fresh["output_container"]);
+            Check("kunci mati reduce_effects sudah tidak ada",
+                  fresh["reduce_effects"] == "", fresh["reduce_effects"]);
         }
 
         // ============================================ [12] encoder & update

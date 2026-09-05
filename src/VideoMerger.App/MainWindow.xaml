@@ -137,6 +137,9 @@
                     <DataGrid Grid.Row="4" x:Name="GridFiles" MinHeight="120"
                               MouseDoubleClick="OnFileDoubleClick"
                               PreviewKeyDown="OnGridKeyDown"
+                              PreviewMouseLeftButtonDown="OnGridMouseDown"
+                              PreviewMouseMove="OnGridMouseMove"
+                              PreviewMouseLeftButtonUp="OnGridMouseUp"
                               AllowDrop="True" DragOver="OnDragOverFiles"
                               Drop="OnDropFiles">
                         <DataGrid.Columns>
@@ -205,6 +208,10 @@
                             <CheckBox x:Name="ChkBackgroundPriority"
                                       Content="Jangan bikin komputer lemot selama proses"
                                       Click="OnPerformanceChanged"/>
+                            <CheckBox x:Name="ChkChapters" Margin="18,0,0,0"
+                                      Content="Tandai chapter di tiap sambungan"
+                                      ToolTip="Setiap video asal jadi satu chapter berjudul nama berkasnya, sehingga pemutar seperti VLC bisa melompat antar rekaman."
+                                      Click="OnChaptersChanged"/>
                             <TextBlock x:Name="LblEncoderNote" Style="{StaticResource Hint}"
                                        Margin="18,0,0,0" Text=""
                                        TextTrimming="CharacterEllipsis"/>
@@ -307,6 +314,7 @@
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="Subtitle untuk baris terpilih"
                                    Margin="0,0,10,0"/>
@@ -314,6 +322,10 @@
                                   SelectionChanged="OnSubSourceChanged"/>
                         <Button Grid.Column="2" Content="Ambil dari Berkas" Margin="8,0,0,0"
                                 Click="OnSubChooseFile"/>
+                        <Button Grid.Column="3" x:Name="BtnPreview" Content="Pratinjau"
+                                Margin="8,0,0,0" IsEnabled="False"
+                                ToolTip="Render satu frame dengan subtitle dan gaya yang sedang dipilih, tanpa meng-encode seluruh video."
+                                Click="OnSubPreview"/>
                     </Grid>
 
                     <StackPanel Grid.Row="6" Margin="0,10,0,0">

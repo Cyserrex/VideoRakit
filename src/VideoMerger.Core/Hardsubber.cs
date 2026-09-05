@@ -271,24 +271,7 @@ namespace VideoMerger.Core
             {
                 Tools.FFmpeg, "-hide_banner", "-y", "-i", item.Video.Path,
             };
-
-            if (plan.Kind == BurnKind.Image)
-            {
-                // Subtitle bitmap ditumpuk, bukan digambar ulang. overlay
-                // butuh kedua masukan dalam satu graf, jadi ini tidak bisa
-                // memakai -vf.
-                cmd.AddRange(new[]
-                {
-                    "-filter_complex",
-                    "[0:v][0:s:" + plan.StreamIndex.ToString(CultureInfo.InvariantCulture)
-                    + "]overlay[v]",
-                    "-map", "[v]",
-                });
-            }
-            else
-            {
-                cmd.AddRange(new[] { "-vf", plan.FilterArg, "-map", "0:v:0" });
-            }
+            cmd.AddRange(FilterArgs(plan));
 
             if (item.Video.HasAudio)
             {
@@ -312,6 +295,26 @@ namespace VideoMerger.Core
             cmd.AddRange(ContainerFlags(outPath));
             cmd.AddRange(new[] { "-progress", "pipe:1", "-nostats", outPath });
             return cmd;
+        }
+
+        /// <summary>
+        /// Bagian filter dari perintah: dipakai pembakaran sungguhan DAN
+        /// pratinjau, supaya keduanya tidak mungkin menggambar hal berbeda.
+        /// </summary>
+        private static List<string> FilterArgs(BurnPlan plan)
+        {
+            if (plan.Kind == BurnKind.Image)
+                // Subtitle bitmap ditumpuk, bukan digambar ulang. overlay
+                // butuh kedua masukan dalam satu graf, jadi ini tidak bisa
+                // memakai -vf.
+                return new List<string>
+                {
+                    "-filter_complex",
+                    "[0:v][0:s:" + plan.StreamIndex.ToString(CultureInfo.InvariantCulture)
+                    + "]overlay[v]",
+                    "-map", "[v]",
+                };
+            return new List<string> { "-vf", plan.FilterArg, "-map", "0:v:0" };
         }
 
         private List<string> VideoFlags()
@@ -449,6 +452,95 @@ namespace VideoMerger.Core
                 try { Directory.Delete(_tempDir, true); } catch (Exception) { }
             }
             _tempDir = "";
+        }
+
+        // -------------------------------------------------------- pratinjau --
+        /// <summary>
+        /// Detik yang dipakai pratinjau: cue pertama + 0,5 detik supaya teksnya
+        /// sudah tampil penuh, dijepit di dalam durasi video. Subtitle bitmap
+        /// tidak punya daftar cue yang murah dibaca, jadi diambil tengah video.
+        /// </summary>
+        internal static double PreviewTime(BurnPlan plan, double duration)
+        {
+            double fallback = duration > 0 ? duration / 2 : 0;
+            if (plan.Kind != BurnKind.Text) return fallback;
+
+            string[] subs;
+            try { subs = Directory.GetFiles(plan.WorkDir, "sub*"); }
+            catch (Exception) { return fallback; }
+            if (subs.Length == 0) return fallback;
+
+            double first = Subtitles.FirstCueStart(subs[0]);
+            if (first < 0) return fallback;
+            double t = first + 0.5;
+            if (duration > 0 && t > duration - 0.1) t = Math.Max(0, duration - 0.1);
+            return t;
+        }
+
+        /// <summary>
+        /// Render SATU frame dengan subtitle yang sudah terbakar, sebagai PNG
+        /// di memori. Memakai pembangun filter yang sama dengan pembakaran
+        /// sungguhan, sehingga yang tampak di pratinjau persis yang akan
+        /// ditulis - satu-satunya alasan fitur ini berguna. Mengembalikan
+        /// null dan mengisi <paramref name="error"/> bila gagal.
+        /// </summary>
+        public static byte[] RenderPreview(FFmpegTools tools, HardsubItem item,
+                                           SubtitleStyle style,
+                                           out double atSecond, out string error)
+        {
+            atSecond = 0;
+            error = "";
+            string work = Path.Combine(Path.GetTempPath(),
+                "vmerge_prev_" + Guid.NewGuid().ToString("N").Substring(0, 12));
+            try
+            {
+                BurnPlan plan = Subtitles.PrepareBurn(
+                    tools, item.Video.Path, work, item.Track, item.ExternalPath,
+                    style, 1);
+                atSecond = PreviewTime(plan, item.Video.Duration);
+
+                string png = Path.Combine(work, "pratinjau.png");
+                var cmd = new List<string>
+                {
+                    tools.FFmpeg, "-hide_banner", "-y",
+                    // -ss SEBELUM -i: lompat lewat indeks, bukan mendekode
+                    // seluruh film sampai titiknya. Harganya pts direset ke
+                    // nol - dan filter subtitles lalu menggambar cue pada t=0,
+                    // yang biasanya tidak ada. -copyts mengembalikan pts
+                    // aslinya sehingga cue yang benar yang digambar.
+                    "-ss", atSecond.ToString("0.###", CultureInfo.InvariantCulture),
+                    "-i", item.Video.Path, "-copyts",
+                };
+                cmd.AddRange(FilterArgs(plan));
+                cmd.AddRange(new[]
+                {
+                    "-an", "-sn", "-dn", "-frames:v", "1", "-f", "image2", png,
+                });
+
+                var res = Shell.RunCapture(cmd, 60,
+                    plan.Kind == BurnKind.Text ? plan.WorkDir : null);
+                if (res.ExitCode != 0 || !File.Exists(png))
+                {
+                    var lines = new List<string>();
+                    foreach (string line in (res.StdErr ?? "").Split('\n'))
+                        if (line.Trim().Length > 0) lines.Add(line.Trim());
+                    int skip = Math.Max(0, lines.Count - 3);
+                    error = "ffmpeg gagal membuat pratinjau:" + NL
+                            + string.Join(NL, lines.GetRange(skip, lines.Count - skip));
+                    return null;
+                }
+                return File.ReadAllBytes(png);
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return null;
+            }
+            finally
+            {
+                try { if (Directory.Exists(work)) Directory.Delete(work, true); }
+                catch (Exception) { }
+            }
         }
 
         public static double DurationOf(FFmpegTools tools, string path)
