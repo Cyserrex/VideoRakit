@@ -1,4 +1,4 @@
-# Video Merger
+# VideoRakit
 
 Aplikasi Windows untuk menggabungkan **semua video dalam satu folder menjadi satu file**,
 diurutkan berdasarkan nama file atau tanggal.
@@ -15,15 +15,15 @@ Ada dua cara, keduanya sah:
 
 | Berkas | Untuk siapa |
 |---|---|
-| **`VideoMerger-1.4.0-Setup.exe`** — installer | Pemakaian biasa. Membuat pintasan Start Menu / Desktop, terdaftar di *Apps & features*, bisa dihapus rapi. Bisa dipasang **tanpa hak administrator** — pilih "Pasang hanya untuk saya". |
-| **`VideoMerger.exe`** — satu file ±3 MB, tanpa pasang | Dijalankan dari flashdisk atau folder jaringan, atau di PC yang melarang pemasangan. Tinggal klik dua kali. |
+| **`VideoRakit-1.4.0-Setup.exe`** — installer | Pemakaian biasa. Membuat pintasan Start Menu / Desktop, terdaftar di *Apps & features*, bisa dihapus rapi. Bisa dipasang **tanpa hak administrator** — pilih "Pasang hanya untuk saya". |
+| **`VideoRakit.exe`** — satu file ±3 MB, tanpa pasang | Dijalankan dari flashdisk atau folder jaringan, atau di PC yang melarang pemasangan. Tinggal klik dua kali. |
 
 Keduanya tersedia di [halaman Releases](../../releases). Installernya ±5 MB.
 
 > Aplikasi ini belum ditandatangani secara digital, jadi Windows SmartScreen mungkin
 > menampilkan peringatan saat pertama dijalankan. Klik **More info → Run anyway**.
 
-Menghapus: lewat *Settings → Apps*, atau pintasan **Hapus Video Merger** di Start Menu.
+Menghapus: lewat *Settings → Apps*, atau pintasan **Hapus VideoRakit** di Start Menu.
 Saat menghapus, aplikasi menanyakan apakah pengaturan dan FFmpeg yang pernah diunduh
 (`%APPDATA%\vmerge`, bisa ±170 MB) ikut dibuang — jawab **Tidak** kalau Anda berencana
 memasangnya kembali.
@@ -56,7 +56,7 @@ Keluaran bisa `.mp4`, `.mkv`, `.mov`, `.ts`, `.avi`, `.webm`, `.flv`, `.mpg`.
 
 ## Menggabungkan video
 
-1. Jalankan **`VideoMerger.exe`** (klik dua kali).
+1. Jalankan **`VideoRakit.exe`** (klik dua kali).
 2. Masukkan videonya — ada tiga cara, semuanya setara:
    - **Pilih Folder** — seluruh isi folder;
    - **Pilih Berkas** — beberapa berkas tertentu saja (Ctrl+klik untuk banyak);
@@ -167,7 +167,7 @@ memuat baris berbahasa asing, jadi membakarnya menghasilkan video yang hampir ta
   aplikasi menawarkan untuk **mengunduhnya sendiri** (sekali saja, unduhan ±80 MB
   yang menempati ±170 MB di `%APPDATA%\vmerge`).
   Bisa juga dipasang manual: `winget install Gyan.FFmpeg`, atau taruh `ffmpeg.exe`
-  dan `ffprobe.exe` di folder yang sama dengan `VideoMerger.exe`.
+  dan `ffprobe.exe` di folder yang sama dengan `VideoRakit.exe`.
 
 ### Memperbarui FFmpeg
 
@@ -377,20 +377,20 @@ proses — output tinggal beberapa detik dari yang seharusnya berjam-jam. Aplika
 
 ## Mode baris perintah
 
-`VideoMerger.exe` juga bisa dipanggil dari Command Prompt / PowerShell / Task Scheduler:
+`VideoRakit.exe` juga bisa dipanggil dari Command Prompt / PowerShell / Task Scheduler:
 
 ```bat
 REM lihat daftar video dan urutannya saja, tanpa menggabung
-VideoMerger.exe -i "D:\CCTV\Januari" --list
+VideoRakit.exe -i "D:\CCTV\Januari" --list
 
 REM gabungkan
-VideoMerger.exe -i "D:\CCTV\Januari" -o "D:\hasil.mp4"
+VideoRakit.exe -i "D:\CCTV\Januari" -o "D:\hasil.mp4"
 
 REM termasuk subfolder, urut tanggal rekam, pakai GPU NVIDIA
-VideoMerger.exe -i "D:\CCTV" -r -s recorded -o "D:\hasil.mp4" --encoder h264_nvenc
+VideoRakit.exe -i "D:\CCTV" -r -s recorded -o "D:\hasil.mp4" --encoder h264_nvenc
 
 REM untuk tugas terjadwal: gagalkan kalau ada satu saja file yang tidak terbaca
-VideoMerger.exe -i "D:\CCTV\Januari" -o "D:\hasil.mp4" --strict
+VideoRakit.exe -i "D:\CCTV\Januari" -o "D:\hasil.mp4" --strict
 ```
 
 | Argumen | Arti |
@@ -413,16 +413,16 @@ VideoMerger.exe -i "D:\CCTV\Januari" -o "D:\hasil.mp4" --strict
 
 ```bat
 REM lihat video mana saja yang punya subtitle, tanpa memproses
-VideoMerger.exe --hardsub -i "D:\Film" --list
+VideoRakit.exe --hardsub -i "D:\Film" --list
 
 REM bakar subtitle seluruh folder, hasil ke folder terpisah
-VideoMerger.exe --hardsub -i "D:\Film" --out-dir "D:\Film\hardsub"
+VideoRakit.exe --hardsub -i "D:\Film" --out-dir "D:\Film\hardsub"
 
 REM satu berkas saja, pakai .srt tertentu
-VideoMerger.exe --hardsub -i "D:\Film\Episode 1.mkv" --sub-file "D:\Film\id.srt"
+VideoRakit.exe --hardsub -i "D:\Film\Episode 1.mkv" --sub-file "D:\Film\id.srt"
 
 REM pilih trek berbahasa Indonesia, font besar untuk ditonton di TV
-VideoMerger.exe --hardsub -i "D:\Film" --sub-lang ind --sub-style --sub-size 32
+VideoRakit.exe --hardsub -i "D:\Film" --sub-lang ind --sub-style --sub-size 32
 ```
 
 | Argumen | Arti |
@@ -439,7 +439,7 @@ VideoMerger.exe --hardsub -i "D:\Film" --sub-lang ind --sub-style --sub-size 32
 Kode keluar `1` kalau ada video yang gagal, walaupun sebagian berhasil — supaya tugas
 terjadwal tidak menganggapnya sukses.
 
-Jalankan `VideoMerger.exe --help` untuk daftar lengkap.
+Jalankan `VideoRakit.exe --help` untuk daftar lengkap.
 
 ---
 
@@ -459,7 +459,7 @@ build.bat          REM bangun saja
 build.bat test     REM bangun lalu jalankan 189 tes
 ```
 
-Hasilnya `dist\VideoMerger.exe`, **satu berkas ±3 MB**. Build pertama mengunduh
+Hasilnya `dist\VideoRakit.exe`, **satu berkas ±3 MB**. Build pertama mengunduh
 paket NuGet [WPF UI](https://github.com/lepoco/wpfui) (MIT) — satu-satunya
 dependensi di luar .NET Framework.
 
@@ -490,7 +490,7 @@ build_installer.bat
 ```
 
 Skrip ini membangun exe-nya dulu, lalu mengompilasi
-`installer\Output\VideoMerger-1.4.0-Setup.exe` (±2,5 MB). Inno Setup dicari di
+`installer\Output\VideoRakit-1.4.0-Setup.exe` (±2,5 MB). Inno Setup dicari di
 Program Files maupun di `%LOCALAPPDATA%\Programs` (lokasi yang dipakai winget kalau
 dipasang tanpa hak admin), jadi tidak perlu ada di PATH.
 
@@ -506,7 +506,7 @@ Set `VMERGE_NOPAUSE=1` supaya skrip tidak berhenti menunggu tombol (dipakai CI).
 Uji installer tanpa mengklik apa pun:
 
 ```bat
-VideoMerger-1.4.0-Setup.exe /VERYSILENT /CURRENTUSER /DIR=C:\uji\vm
+VideoRakit-1.4.0-Setup.exe /VERYSILENT /CURRENTUSER /DIR=C:\uji\vm
 C:\uji\vm\unins000.exe /VERYSILENT
 ```
 
@@ -588,7 +588,7 @@ Preferensi pengguna disimpan di `%APPDATA%\vmerge\settings.json`.
 
 [MIT](LICENSE).
 
-Video Merger tidak menyertakan atau menautkan kode FFmpeg — ia memanggil `ffmpeg.exe`
+VideoRakit tidak menyertakan atau menautkan kode FFmpeg — ia memanggil `ffmpeg.exe`
 dan `ffprobe.exe` sebagai program terpisah. Kalau Anda menyebarkan installer dengan
 FFmpeg ikut dibundel, kewajiban lisensi FFmpeg (LGPL/GPL) berlaku untuk distribusi
 tersebut. Lihat [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html).

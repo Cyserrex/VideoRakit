@@ -52,15 +52,15 @@ jobs:
       - name: Unggah exe
         uses: actions/upload-artifact@v4
         with:
-          name: VideoMerger-exe
+          name: VideoRakit-exe
           path: |
-            dist/VideoMerger.exe
-            dist/VideoMerger.exe.config
+            dist/VideoRakit.exe
+            dist/VideoRakit.exe.config
 
       - name: Unggah installer
         uses: actions/upload-artifact@v4
         with:
-          name: VideoMerger-installer
+          name: VideoRakit-installer
           path: installer/Output/*.exe
 
       # Dorong tag "v1.1.0" untuk menerbitkan rilis berisi kedua berkas.
@@ -69,7 +69,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/VideoMerger.exe
-            dist/VideoMerger.exe.config
+            dist/VideoRakit.exe
+            dist/VideoRakit.exe.config
             installer/Output/*.exe
           generate_release_notes: true

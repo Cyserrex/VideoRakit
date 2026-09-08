@@ -11,7 +11,7 @@ namespace VideoMerger.Core
     /// </summary>
     public static class AppInfo
     {
-        public const string Name = "Video Merger";
+        public const string Name = "VideoRakit";
         public const string Id = "vmerge";
         public const string Version = "1.4.0";
 

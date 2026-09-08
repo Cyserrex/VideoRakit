@@ -1,6 +1,6 @@
 @echo off
 REM ============================================================
-REM  Video Merger - bangun VideoMerger.exe
+REM  VideoRakit - bangun VideoRakit.exe
 REM
 REM  Cara pakai:
 REM      build.bat            -> bangun Release ke dist\
@@ -62,8 +62,8 @@ REM Semua DLL (Core, Wpf.Ui, dependensinya) sudah tertanam di dalam exe;
 REM salinan di sebelahnya cuma membuat orang mengira exe-nya tidak berdiri sendiri.
 del /q "dist\*.dll" 2>nul
 
-if not exist "dist\VideoMerger.exe" (
-    echo GAGAL: dist\VideoMerger.exe tidak terbentuk.
+if not exist "dist\VideoRakit.exe" (
+    echo GAGAL: dist\VideoRakit.exe tidak terbentuk.
     if not defined VMERGE_NOPAUSE pause
     exit /b 1
 )
@@ -84,10 +84,10 @@ if /i "%~1"=="test" (
 )
 
 echo.
-for %%A in ("dist\VideoMerger.exe") do set /a SZKB=%%~zA/1024
+for %%A in ("dist\VideoRakit.exe") do set /a SZKB=%%~zA/1024
 echo ============================================================
 echo  BERHASIL
-echo  File  : %CD%\dist\VideoMerger.exe
+echo  File  : %CD%\dist\VideoRakit.exe
 echo  Ukuran: !SZKB! KB
 echo ============================================================
 if not defined VMERGE_NOPAUSE pause

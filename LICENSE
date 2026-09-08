@@ -24,7 +24,7 @@ SOFTWARE.
 
 CATATAN TENTANG FFmpeg
 
-Video Merger tidak menyertakan atau menautkan kode FFmpeg. Aplikasi ini
+VideoRakit tidak menyertakan atau menautkan kode FFmpeg. Aplikasi ini
 memanggil ffmpeg.exe dan ffprobe.exe sebagai program terpisah, sehingga
 lisensi MIT di atas hanya berlaku untuk kode dalam repositori ini.
 

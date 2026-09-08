@@ -1,6 +1,6 @@
 @echo off
 REM ============================================================
-REM  Video Merger - buat installer (VideoMerger-<versi>-Setup.exe)
+REM  VideoRakit - buat installer (VideoRakit-<versi>-Setup.exe)
 REM
 REM  Cara pakai:
 REM      build_installer.bat                -> installer biasa (FFmpeg dicari
@@ -24,10 +24,10 @@ setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 set "VERSION=1.4.0"
-set "SETUP=installer\Output\VideoMerger-%VERSION%-Setup.exe"
+set "SETUP=installer\Output\VideoRakit-%VERSION%-Setup.exe"
 
 echo.
-echo === [1/3] Membangun VideoMerger.exe ===
+echo === [1/3] Membangun VideoRakit.exe ===
 REM build_exe.bat dipaksa tidak jeda supaya rantai build tidak berhenti di
 REM tengah menunggu tombol; setelan pemanggil dikembalikan setelahnya agar
 REM skrip ini sendiri tetap berhenti di akhir kalau diklik dua kali.
@@ -44,8 +44,8 @@ if not "%BUILD_RC%"=="0" (
     if not defined VMERGE_NOPAUSE pause
     exit /b 1
 )
-if not exist "dist\VideoMerger.exe" (
-    echo GAGAL: dist\VideoMerger.exe tidak terbentuk.
+if not exist "dist\VideoRakit.exe" (
+    echo GAGAL: dist\VideoRakit.exe tidak terbentuk.
     if not defined VMERGE_NOPAUSE pause
     exit /b 1
 )

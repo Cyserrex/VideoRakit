@@ -1,20 +1,20 @@
 ; ============================================================================
-;  Video Merger - skrip installer Inno Setup
+;  VideoRakit - skrip installer Inno Setup
 ;
 ;  Bangun dengan:  build_installer.bat        (dari folder induk)
 ;  atau manual  :  ISCC.exe installer\setup.iss
 ;
-;  Syarat: dist\VideoMerger.exe sudah ada (jalankan build_exe.bat dulu).
+;  Syarat: dist\VideoRakit.exe sudah ada (jalankan build_exe.bat dulu).
 ;
 ;  FFmpeg ikut dibundel HANYA kalau folder ffmpeg\ di akar proyek berisi
 ;  ffmpeg.exe dan ffprobe.exe. Tanpa itu installer tetap jadi, dan aplikasi
 ;  akan mencari atau mengunduh FFmpeg sendiri saat pertama dipakai.
 ; ============================================================================
 
-#define MyAppName "Video Merger"
+#define MyAppName "VideoRakit"
 #define MyAppVersion "1.4.0"
-#define MyAppExeName "VideoMerger.exe"
-#define MyAppPublisher "Video Merger"
+#define MyAppExeName "VideoRakit.exe"
+#define MyAppPublisher "VideoRakit"
 
 ; Deteksi FFmpeg opsional di <akar proyek>\ffmpeg\
 #define FFmpegSrc AddBackslash(SourcePath) + "..\ffmpeg"
@@ -50,7 +50,7 @@ PrivilegesRequiredOverridesAllowed=dialog
 MinVersion=6.1sp1
 
 OutputDir=Output
-OutputBaseFilename=VideoMerger-{#MyAppVersion}-Setup
+OutputBaseFilename=VideoRakit-{#MyAppVersion}-Setup
 SetupIconFile=..\assets\vmerge.ico
 Compression=lzma2/max
 SolidCompression=yes

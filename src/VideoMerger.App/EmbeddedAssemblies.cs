@@ -29,7 +29,7 @@ namespace VideoMerger.App
                 var host = Assembly.GetExecutingAssembly();
 
                 // Namanya dicocokkan lewat akhiran, bukan disusun dari nama
-                // assembly: nama assembly di sini "VideoMerger" sedangkan
+                // assembly: nama assembly di sini "VideoRakit" sedangkan
                 // resource-nya berawalan namespace "VideoMerger.App", jadi
                 // menyusunnya menghasilkan nama yang tidak pernah cocok - dan
                 // gagalnya baru terlihat saat exe dijalankan sendirian.
