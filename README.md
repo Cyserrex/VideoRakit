@@ -510,6 +510,35 @@ VideoRakit-1.4.0-Setup.exe /VERYSILENT /CURRENTUSER /DIR=C:\uji\vm
 C:\uji\vm\unins000.exe /VERYSILENT
 ```
 
+### Menaikkan versi dan menerbitkan rilis
+
+Nomor versi ada di **enam berkas** (`Models.cs`, tiga `.csproj`, `setup.iss`,
+`build_installer.bat`) ditambah nama installer di README. Semuanya diubah dari
+satu tempat:
+
+```bat
+set_version.bat 1.5.0
+```
+
+Sesudah perubahannya di-commit dan di-push ke `main`, **rilis terbit sendiri**:
+GitHub Actions menjalankan 189 tes, membangun exe dan installer, lalu membuat tag
+`v1.5.0` berikut rilisnya, lengkap dengan `VideoRakit.exe`, `.config`,
+`VideoRakit-1.5.0-Setup.exe`, dan catatan perubahan yang disusun dari daftar
+commit sejak rilis sebelumnya.
+
+Dua penjaga membuat ini aman ditinggal berjalan sendiri:
+
+- **Versi harus seragam.** Langkah pertama CI membandingkan angka di keenam
+  berkas. Satu yang tertinggal menggagalkan build sebelum apa pun dibangun —
+  kalau tidak, rilis `v1.5.0` bisa berisi installer bernama `1.4.0`, dan itu baru
+  ketahuan setelah ada yang mengunduhnya.
+- **Tag yang sudah ada berarti sudah dirilis.** Push ke `main` yang tidak
+  menaikkan versi tidak menerbitkan apa pun, dan rilis yang sudah diunduh orang
+  tidak pernah ditimpa diam-diam.
+
+Mendorong tag `v...` secara manual tetap bekerja seperti sebelumnya, untuk kasus
+merilis ulang dari commit lama.
+
 ### Menjalankan tes
 
 ```bat
@@ -556,8 +585,9 @@ src/
   VideoMerger.Tests/        189 tes, semuanya menjalankan FFmpeg sungguhan
 build.bat                   bangun exe
 build_installer.bat         bangun exe + installer
+set_version.bat             naikkan versi di semua berkas sekaligus
 installer/setup.iss         skrip Inno Setup
-.github/workflows/          CI: uji, bangun, terbitkan rilis saat tag "v*"
+.github/workflows/          CI: uji, bangun, terbitkan rilis otomatis per versi
 ```
 
 Preferensi pengguna disimpan di `%APPDATA%\vmerge\settings.json`.
