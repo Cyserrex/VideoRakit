@@ -287,7 +287,7 @@ namespace VideoMerger.Core
                     });
             }
 
-            cmd.AddRange(VideoFlags());
+            cmd.AddRange(VideoFlagsFor(Job.HwaccelEncoder, Job.Target));
             // Trek subtitle lunaknya sengaja dibuang: sekarang ia sudah
             // terlukis di dalam gambar, dan mempertahankannya membuat pemutar
             // menggambar teksnya dua kali.
@@ -317,40 +317,35 @@ namespace VideoMerger.Core
             return new List<string> { "-vf", plan.FilterArg, "-map", "0:v:0" };
         }
 
-        private List<string> VideoFlags()
+        /// <summary>
+        /// Bendera video untuk pembakaran. Publik dan statis supaya tiap encoder
+        /// bisa diperiksa tes, termasuk yang perangkat kerasnya tidak ada.
+        ///
+        /// yuv420p dipaksakan di SEMUA encoder. Itu bukan bawaan untuk sumber
+        /// 10-bit atau 4:2:2, dan apa pun selain itu persis yang tidak bisa
+        /// didekode pemutar lama yang justru jadi alasan fitur ini ada. Tanpa
+        /// itu h264_nvenc malah menolak sumber 10-bit sama sekali.
+        /// </summary>
+        public static List<string> VideoFlagsFor(string encoder, TargetSpec target)
         {
-            var inv = CultureInfo.InvariantCulture;
-            var target = Job.Target;
-            string encoder = !string.IsNullOrEmpty(Job.HwaccelEncoder)
-                ? Job.HwaccelEncoder : "libx264";
+            if (string.IsNullOrEmpty(encoder)) encoder = "libx264";
 
-            if (encoder == "h264_nvenc" || encoder == "hevc_nvenc")
-                // Offset yang sama dengan penggabung: -cq NVENC bukan -crf x264.
-                return new List<string>
-                {
-                    "-c:v", encoder, "-preset", "p5", "-rc", "vbr",
-                    "-cq", Math.Min(51, target.Crf + 5).ToString(inv),
-                };
-            if (encoder == "h264_qsv" || encoder == "hevc_qsv")
-                return new List<string>
-                {
-                    "-c:v", encoder, "-global_quality", target.Crf.ToString(inv),
-                };
-            if (encoder == "h264_amf" || encoder == "hevc_amf")
-                return new List<string>
-                {
-                    "-c:v", encoder, "-quality", "balanced", "-rc", "cqp",
-                    "-qp_i", target.Crf.ToString(inv),
-                    "-qp_p", target.Crf.ToString(inv),
-                };
+            var known = EncoderBenchmark.ById(encoder);
+            if (known != null && known.IsHardware)
+            {
+                // Bendera yang sama dengan penggabung, jadi offset -cq NVENC
+                // hanya ditulis di satu tempat.
+                TargetSpec spec = target.Clone();
+                spec.PixFmt = "yuv420p";
+                spec.VProfile = "";
+                return Merger.EncoderFlagsFor(encoder, spec);
+            }
 
-            // yuv420p bukan bawaan encoder untuk sumber 10-bit atau 4:2:2, dan
-            // apa pun selain itu persis yang tidak bisa didekode pemutar lama
-            // yang justru jadi alasan fitur ini ada.
             return new List<string>
             {
                 "-c:v", encoder, "-preset", target.Preset,
-                "-crf", target.Crf.ToString(inv), "-pix_fmt", "yuv420p",
+                "-crf", target.Crf.ToString(CultureInfo.InvariantCulture),
+                "-pix_fmt", "yuv420p",
             };
         }
 

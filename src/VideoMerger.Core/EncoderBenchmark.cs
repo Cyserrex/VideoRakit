@@ -225,6 +225,21 @@ namespace VideoMerger.Core
             return null;
         }
 
+        /// <summary>
+        /// Encoder dari vendor yang sama yang menghasilkan `codec`, atau "" kalau
+        /// vendornya tidak punya. Encoder di luar daftar dikembalikan apa adanya
+        /// karena codec keluarannya tidak diketahui di sini.
+        /// </summary>
+        public static string ForCodec(string encoderId, string codec)
+        {
+            var chosen = ById(encoderId);
+            if (chosen == null || chosen.Codec == codec) return encoderId ?? "";
+            foreach (var candidate in Candidates)
+                if (candidate.Vendor == chosen.Vendor && candidate.Codec == codec)
+                    return candidate.Id;
+            return "";
+        }
+
         public static string LabelOf(string encoderId)
         {
             if (string.IsNullOrEmpty(encoderId)) return "CPU (libx264)";

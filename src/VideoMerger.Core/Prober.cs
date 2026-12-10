@@ -205,6 +205,7 @@ namespace VideoMerger.Core
             {
                 tools.FFprobe, "-v", "error", "-hide_banner",
                 "-print_format", "json", "-show_format", "-show_streams",
+                "-show_data_hash", "md5",
                 "-i", video.Path,
             };
 
@@ -294,6 +295,9 @@ namespace VideoMerger.Core
                 video.ColorSpace = Str(s, "color_space");
                 video.VProfile = Str(s, "profile");
                 video.VLevel = Int(s, "level");
+                // Hanya HEVC: lihat keterangan CopySignature.
+                video.VParamSets = video.VCodec == "hevc"
+                    ? Str(s, "extradata_hash") : "";
                 video.Rotation = RotationOf(s);
                 video.VideoDuration = Dbl(s, "duration");
                 if (video.MediaCreated == null)

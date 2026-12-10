@@ -15,7 +15,7 @@ Ada dua cara, keduanya sah:
 
 | Berkas | Untuk siapa |
 |---|---|
-| **`VideoRakit-1.4.0-Setup.exe`** — installer | Pemakaian biasa. Membuat pintasan Start Menu / Desktop, terdaftar di *Apps & features*, bisa dihapus rapi. Bisa dipasang **tanpa hak administrator** — pilih "Pasang hanya untuk saya". |
+| **`VideoRakit-1.4.1-Setup.exe`** — installer | Pemakaian biasa. Membuat pintasan Start Menu / Desktop, terdaftar di *Apps & features*, bisa dihapus rapi. Bisa dipasang **tanpa hak administrator** — pilih "Pasang hanya untuk saya". |
 | **`VideoRakit.exe`** — satu file ±3 MB, tanpa pasang | Dijalankan dari flashdisk atau folder jaringan, atau di PC yang melarang pemasangan. Tinggal klik dua kali. |
 
 Keduanya tersedia di [halaman Releases](../../releases). Installernya ±5 MB.
@@ -229,6 +229,11 @@ Baris bisa dicentang/dilepas untuk ikut atau tidak ikut digabung.
 | **Hemat** | Sedang | Sangat baik | Hanya video yang berbeda yang di-encode ulang, sisanya disalin apa adanya. |
 | **Encode ulang semua** | Paling lambat | Sangat baik | Semua video diseragamkan. Dipakai bila format campur aduk parah. |
 
+> Pada mode **Hemat**, encoder pilihan Anda diuji dulu dua detik. Kalau hasilnya tidak bisa
+> disambung dengan video asli, dipakai encoder lain dari vendor yang sama atau CPU, supaya
+> video yang sudah seragam tidak ikut di-encode ulang. Pengecualiannya HEVC: kalau mayoritas
+> videonya HEVC, semuanya di-encode ulang.
+
 Perkiraan waktu untuk 100 video @5 menit (total 8 jam), diukur di i5-10300H:
 
 - Cepat: **10–20 menit** untuk ±30 GB. Waktunya ditentukan jumlah BYTE, bukan durasi,
@@ -353,8 +358,11 @@ Contoh nyata yang diukur saat pengembangan:
 - Beberapa klip direkam tegak dan beberapa menyamping (HP): rotasi tersimpan sebagai
   metadata container, bukan di dalam gambar, sehingga hasil gabungan hanya memakai
   orientasi klip pertama dan sisanya tampil miring.
+- Dua klip HEVC (H.265) dari encoder atau setelan berbeda: hanya **100 dari 150 frame** yang
+  bisa dibaca, karena container cuma menyimpan parameter decoder klip pertama. Klip HEVC dari
+  kamera dan setelan yang sama tetap bisa digabung cepat.
 
-Karena itu aplikasi ini **selalu memeriksa 22 parameter** tiap file lewat `ffprobe`
+Karena itu aplikasi ini **selalu memeriksa 23 parameter** tiap file lewat `ffprobe`
 sebelum memutuskan, dan menampilkan alasannya kalau mode cepat tidak bisa dipakai.
 
 ## Perlindungan hasil terpotong
@@ -456,7 +464,7 @@ Lalu:
 
 ```bat
 build.bat          REM bangun saja
-build.bat test     REM bangun lalu jalankan 189 tes
+build.bat test     REM bangun lalu jalankan 205 tes
 ```
 
 Hasilnya `dist\VideoRakit.exe`, **satu berkas ±3 MB**. Build pertama mengunduh
@@ -490,7 +498,7 @@ build_installer.bat
 ```
 
 Skrip ini membangun exe-nya dulu, lalu mengompilasi
-`installer\Output\VideoRakit-1.4.0-Setup.exe` (±2,5 MB). Inno Setup dicari di
+`installer\Output\VideoRakit-1.4.1-Setup.exe` (±2,5 MB). Inno Setup dicari di
 Program Files maupun di `%LOCALAPPDATA%\Programs` (lokasi yang dipakai winget kalau
 dipasang tanpa hak admin), jadi tidak perlu ada di PATH.
 
@@ -506,7 +514,7 @@ Set `VMERGE_NOPAUSE=1` supaya skrip tidak berhenti menunggu tombol (dipakai CI).
 Uji installer tanpa mengklik apa pun:
 
 ```bat
-VideoRakit-1.4.0-Setup.exe /VERYSILENT /CURRENTUSER /DIR=C:\uji\vm
+VideoRakit-1.4.1-Setup.exe /VERYSILENT /CURRENTUSER /DIR=C:\uji\vm
 C:\uji\vm\unins000.exe /VERYSILENT
 ```
 
@@ -521,7 +529,7 @@ set_version.bat 1.5.0
 ```
 
 Sesudah perubahannya di-commit dan di-push ke `main`, **rilis terbit sendiri**:
-GitHub Actions menjalankan 189 tes, membangun exe dan installer, lalu membuat tag
+GitHub Actions menjalankan 205 tes, membangun exe dan installer, lalu membuat tag
 `v1.5.0` berikut rilisnya, lengkap dengan `VideoRakit.exe`, `.config`,
 `VideoRakit-1.5.0-Setup.exe`, dan catatan perubahan yang disusun dari daftar
 commit sejak rilis sebelumnya.
@@ -545,7 +553,7 @@ merilis ulang dari commit lama.
 dotnet run --project src\VideoMerger.Tests -c Release
 ```
 
-189 tes, semuanya menjalankan FFmpeg sungguhan. Beberapa di antaranya lebih dulu
+205 tes, semuanya menjalankan FFmpeg sungguhan. Beberapa di antaranya lebih dulu
 **membuktikan** kerusakannya nyata sebelum memeriksa bahwa aplikasi menolaknya.
 
 Tes hardsub-nya juga tidak percaya pada kode keluar: video sumbernya **hitam polos**,
@@ -561,7 +569,7 @@ FFmpeg melaporkan sukses.
 VideoMerger.sln
 src/
   VideoMerger.Core/         mesin - tanpa UI, dipakai bersama GUI, CLI, dan tes
-    Models.cs               kontrak data + signature kompatibilitas 22 field
+    Models.cs               kontrak data + signature kompatibilitas 23 field
     Shell.cs                proses anak Windows: CreateNoWindow, kutip argumen
     FFmpegLocator.cs        mencari / mengunduh ffmpeg
     FFmpegTask.cs           menjalankan satu ffmpeg: progres, batal, deteksi gagal
@@ -582,7 +590,7 @@ src/
     Rows.cs                 pembungkus baris tabel (INotifyPropertyChanged)
     Cli.cs                  antarmuka baris perintah
     EmbeddedAssemblies.cs   memuat Core.dll dari dalam exe
-  VideoMerger.Tests/        189 tes, semuanya menjalankan FFmpeg sungguhan
+  VideoMerger.Tests/        205 tes, semuanya menjalankan FFmpeg sungguhan
 build.bat                   bangun exe
 build_installer.bat         bangun exe + installer
 set_version.bat             naikkan versi di semua berkas sekaligus

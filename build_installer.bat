@@ -23,7 +23,7 @@ REM ============================================================
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
-set "VERSION=1.4.0"
+set "VERSION=1.4.1"
 set "SETUP=installer\Output\VideoRakit-%VERSION%-Setup.exe"
 
 echo.

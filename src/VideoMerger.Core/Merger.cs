@@ -679,7 +679,10 @@ namespace VideoMerger.Core
             {
                 Tools.FFmpeg, "-hide_banner", "-loglevel", "error", "-y",
                 "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:duration=1",
-                "-c:v", encoder, "-frames:v", "1", "-f", "null", "-",
+                // Tanpa pix_fmt, hevc_qsv ditawari format RGB milik testsrc,
+                // menolaknya, dan terbaca "tidak bisa dipakai" padahal bisa.
+                "-c:v", encoder, "-pix_fmt", "yuv420p",
+                "-frames:v", "1", "-f", "null", "-",
             };
             try
             {
@@ -739,12 +742,22 @@ namespace VideoMerger.Core
                 }
                 else
                 {
-                    target = TargetFromSignature(files, majority) ?? target;
+                    target = TargetFromSignature(files, majority, Job.Target) ?? target;
                     tempExt = sourceExt;
                     timescale = TimescaleOf(sample.VTimeBase);
-                    Log("Mode hemat: " + passThrough.Count
-                        + " video dipakai apa adanya, " + toEncode.Count
-                        + " video di-encode ulang ke " + target.Describe() + ".");
+                    if (PickSmartEncoder(toEncode, sample.VCodec, majority,
+                                         target, tempExt, timescale))
+                    {
+                        Log("Mode hemat: " + passThrough.Count
+                            + " video dipakai apa adanya, " + toEncode.Count
+                            + " video di-encode ulang ke " + target.Describe() + ".");
+                    }
+                    else
+                    {
+                        Log("Tidak ada encoder yang hasilnya sejajar dengan video "
+                            + "asli; semua video di-encode ulang.");
+                        smart = false;
+                    }
                 }
             }
 
@@ -827,6 +840,87 @@ namespace VideoMerger.Core
             // berkas sumber, bukan norm_0001.
             RunFFmpeg(JoinCmd(listPath, files, outPath),
                       total, joinBase, 1.0 - joinBase, Stage.Merging, "Menyatukan");
+        }
+
+        /// <summary>
+        /// Pilih encoder yang hasilnya bisa disalin-sambung dengan klip asli.
+        ///
+        /// Encoder pilihan pengguna belum tentu bisa: h264_nvenc tidak akan
+        /// pernah sejajar dengan mayoritas HEVC, dan h264_qsv menulis profil
+        /// "Baseline" sedangkan sumbernya "Constrained Baseline". Dulu itu baru
+        /// ketahuan di VerifySmart, SETELAH semua klip menyimpang selesai, dan
+        /// akibatnya seluruh klip asli ikut di-encode ulang.
+        ///
+        /// Dibuktikan dengan encode dua detik, bukan dengan tabel kecocokan:
+        /// profil yang benar-benar ditulis bergantung pada driver dan versi
+        /// FFmpeg. Urutannya: vendor pilihan pengguna, lalu CPU. Mengembalikan
+        /// false kalau keduanya tidak cocok; pilihan pengguna lalu dipulihkan
+        /// untuk encode ulang penuh.
+        /// </summary>
+        private bool PickSmartEncoder(List<VideoFile> toEncode, string codec,
+                                      string majority, TargetSpec target,
+                                      string tempExt, int timescale)
+        {
+            string wanted = Job.HwaccelEncoder ?? "";
+
+            Emit(new Progress
+            {
+                Stage = Stage.Normalizing,
+                Message = "Mencocokkan encoder dengan video asli...",
+            });
+
+            string matched = EncoderBenchmark.ForCodec(wanted, codec);
+            var choices = new List<string> { matched };
+            if (matched.Length > 0 && matched != target.VEncoder) choices.Add("");
+            foreach (string encoder in choices)
+            {
+                Job.HwaccelEncoder = encoder;
+                if (!TrialMatches(toEncode, majority, target, tempExt, timescale))
+                    continue;
+                if (encoder != wanted && wanted != target.VEncoder)
+                    Log("Encoder " + wanted + " tidak sejajar dengan video asli; "
+                        + "memakai " + (encoder.Length > 0 ? encoder : target.VEncoder)
+                        + " supaya video yang sama tidak ikut di-encode ulang.");
+                return true;
+            }
+            Job.HwaccelEncoder = wanted;
+            return false;
+        }
+
+        /// <summary>
+        /// Encode dua detik dari tiap JENIS klip yang menyimpang lalu bandingkan
+        /// tanda tangannya. Per jenis, bukan hanya klip pertama, karena sebagian
+        /// parameter (color range, color space) terbawa dari sumbernya.
+        /// </summary>
+        private bool TrialMatches(List<VideoFile> toEncode, string majority,
+                                  TargetSpec target, string tempExt, int timescale)
+        {
+            string trial = Path.Combine(_tempDir, "trial" + tempExt);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            try
+            {
+                foreach (var f in toEncode)
+                {
+                    if (!seen.Add(f.CopySignature())) continue;
+                    CheckCancel();
+                    var cmd = NormalizeCmd(f, trial, target, timescale);
+                    cmd.InsertRange(cmd.Count - 1, new[] { "-t", "2" });
+                    var res = Shell.RunCapture(cmd, 120);
+                    if (res.TimedOut || res.ExitCode != 0 || !File.Exists(trial))
+                        return false;
+                    var probe = Prober.ProbeFile(Tools, new VideoFile
+                    {
+                        Path = trial,
+                        Size = new FileInfo(trial).Length,
+                    });
+                    if (probe.CopySignature() != majority) return false;
+                }
+                return true;
+            }
+            finally
+            {
+                RemovePartial(trial);
+            }
         }
 
         /// <summary>
@@ -1009,6 +1103,7 @@ namespace VideoMerger.Core
             target = target ?? new TargetSpec();
             if (string.IsNullOrEmpty(encoder)) encoder = target.VEncoder;
 
+            string hwProfile = HardwareProfile(encoder, target.VProfile);
             if (encoder == "h264_nvenc" || encoder == "hevc_nvenc")
             {
                 // -cq milik NVENC BUKAN -crf milik x264. libx264 -crf 23
@@ -1018,27 +1113,27 @@ namespace VideoMerger.Core
                 // klip, +5 pada klip lain) dan menyamakan bitrate pun
                 // meremehkan kualitas, karena NVENC kurang efisien per bit.
                 // +5 memilih berpihak pada kualitas.
-                return new List<string>
+                return WithProfile(hwProfile, new List<string>
                 {
                     "-c:v", encoder, "-preset", "p5", "-rc", "vbr",
                     "-cq", Math.Min(51, target.Crf + 5).ToString(inv),
                     "-pix_fmt", target.PixFmt,
-                };
+                });
             }
             if (encoder == "h264_qsv" || encoder == "hevc_qsv")
-                return new List<string>
+                return WithProfile(hwProfile, new List<string>
                 {
                     "-c:v", encoder, "-global_quality", target.Crf.ToString(inv),
                     "-pix_fmt", target.PixFmt,
-                };
+                });
             if (encoder == "h264_amf" || encoder == "hevc_amf")
-                return new List<string>
+                return WithProfile(hwProfile, new List<string>
                 {
                     "-c:v", encoder, "-quality", "balanced", "-rc", "cqp",
                     "-qp_i", target.Crf.ToString(inv),
                     "-qp_p", target.Crf.ToString(inv),
                     "-pix_fmt", target.PixFmt,
-                };
+                });
 
             var flags = new List<string>
             {
@@ -1054,10 +1149,39 @@ namespace VideoMerger.Core
                 // saja" diam-diam mundur jadi meng-encode ulang semuanya.
                 flags.Add("-profile:v");
                 flags.Add(target.VProfile);
+
+                // Preset ultrafast mematikan CABAC dan transformasi 8x8, dan
+                // x264 menulis profil menurut fitur yang TERPAKAI: diminta Main
+                // atau High, hasilnya tetap Constrained Baseline. Fitur
+                // pembedanya dinyalakan lagi supaya profilnya sungguhan.
+                if (encoder == "libx264" && target.Preset == "ultrafast"
+                    && (target.VProfile == "main" || target.VProfile == "high"))
+                {
+                    flags.Add("-x264-params");
+                    flags.Add(target.VProfile == "high" ? "cabac=1:8x8dct=1" : "cabac=1");
+                }
             }
             // GOP tetap membuat setiap klip ternormalisasi identik strukturnya.
             flags.Add("-g");
             flags.Add(Math.Max(1, (int)Math.Round(target.Fps * 2)).ToString(inv));
+            return flags;
+        }
+
+        /// <summary>
+        /// Ejaan profil H.264 untuk encoder perangkat keras, atau "" bila tidak
+        /// perlu disebut. HEVC dilewati: profilnya sudah mengikuti pixel format.
+        /// </summary>
+        private static string HardwareProfile(string encoder, string profile)
+        {
+            if (!encoder.StartsWith("h264_", StringComparison.Ordinal)) return "";
+            if (profile == "baseline")
+                return encoder == "h264_amf" ? "constrained_baseline" : "baseline";
+            return profile == "main" || profile == "high" ? profile : "";
+        }
+
+        private static List<string> WithProfile(string profile, List<string> flags)
+        {
+            if (profile.Length > 0) flags.AddRange(new[] { "-profile:v", profile });
             return flags;
         }
 
@@ -1099,9 +1223,16 @@ namespace VideoMerger.Core
             return best;
         }
 
-        /// <summary>Bangun TargetSpec yang mereproduksi kelompok mayoritas persis.</summary>
+        /// <summary>
+        /// Bangun TargetSpec yang mereproduksi kelompok mayoritas persis.
+        ///
+        /// Disalin dari `wanted`, bukan dibuat baru: CRF, preset, dan bitrate
+        /// audio adalah pilihan pengguna, bukan sifat klipnya. Spesifikasi baru
+        /// diam-diam mengembalikan ketiganya ke nilai bawaan.
+        /// </summary>
         private static TargetSpec TargetFromSignature(List<VideoFile> files,
-                                                      string signature)
+                                                      string signature,
+                                                      TargetSpec wanted)
         {
             VideoFile sample = null;
             foreach (var f in files)
@@ -1120,20 +1251,19 @@ namespace VideoMerger.Core
             if (!AudioEncoders.TryGetValue(sample.ACodec ?? "", out audio))
                 audio = "aac";
 
-            return new TargetSpec
-            {
-                // yuv420p menuntut dimensi genap; sumber selebar 1919 piksel
-                // akan membuat libx264 menolak mulai.
-                Width = sample.Width + (sample.Width % 2),
-                Height = sample.Height + (sample.Height % 2),
-                Fps = sample.Fps > 0 ? sample.Fps : 30.0,
-                PixFmt = string.IsNullOrEmpty(sample.PixFmt) ? "yuv420p" : sample.PixFmt,
-                VEncoder = encoder,
-                VProfile = profile ?? "",
-                AEncoder = audio,
-                SampleRate = sample.SampleRate > 0 ? sample.SampleRate : 48000,
-                Channels = sample.Channels > 0 ? sample.Channels : 2,
-            };
+            TargetSpec spec = wanted.Clone();
+            // yuv420p menuntut dimensi genap; sumber selebar 1919 piksel
+            // akan membuat libx264 menolak mulai.
+            spec.Width = sample.Width + (sample.Width % 2);
+            spec.Height = sample.Height + (sample.Height % 2);
+            spec.Fps = sample.Fps > 0 ? sample.Fps : 30.0;
+            spec.PixFmt = string.IsNullOrEmpty(sample.PixFmt) ? "yuv420p" : sample.PixFmt;
+            spec.VEncoder = encoder;
+            spec.VProfile = profile ?? "";
+            spec.AEncoder = audio;
+            spec.SampleRate = sample.SampleRate > 0 ? sample.SampleRate : 48000;
+            spec.Channels = sample.Channels > 0 ? sample.Channels : 2;
+            return spec;
         }
 
         private TargetSpec AutoTarget(List<VideoFile> files)

@@ -12,7 +12,7 @@
 ; ============================================================================
 
 #define MyAppName "VideoRakit"
-#define MyAppVersion "1.4.0"
+#define MyAppVersion "1.4.1"
 #define MyAppExeName "VideoRakit.exe"
 #define MyAppPublisher "VideoRakit"
 

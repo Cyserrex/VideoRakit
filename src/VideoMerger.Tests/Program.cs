@@ -37,9 +37,11 @@ namespace VideoMerger.Tests
                 new KeyValuePair<string, Action>("jebakan windows", TestWindowsTraps),
                 new KeyValuePair<string, Action>("progres", TestProgress),
                 new KeyValuePair<string, Action>("mode hemat", TestSmartSelection),
+                new KeyValuePair<string, Action>("encoder mode hemat", TestSmartEncoder),
                 new KeyValuePair<string, Action>("keluaran bersih", TestCleanOutput),
                 new KeyValuePair<string, Action>("chapter", TestChapters),
                 new KeyValuePair<string, Action>("hardsub", TestHardsub),
+                new KeyValuePair<string, Action>("hardsub 10-bit", TestHardsubTenBit),
                 new KeyValuePair<string, Action>("pengaturan", TestSettings),
                 new KeyValuePair<string, Action>("encoder", TestEncoderSelection),
                 new KeyValuePair<string, Action>("pembaruan", TestUpdateCheck),
@@ -571,6 +573,194 @@ namespace VideoMerger.Tests
                       CultureInfo.InvariantCulture));
         }
 
+        // =========================================== [8b] encoder mode hemat
+        /// <summary>
+        /// Encoder yang benar-benar jalan di mesin ini. Tes yang memakainya
+        /// merangkum semua encoder dalam SATU pemeriksaan, supaya jumlah tes
+        /// tetap sama di CI yang tidak punya GPU.
+        /// </summary>
+        private static List<string> WorkingEncoders()
+        {
+            var working = new List<string>();
+            foreach (var candidate in EncoderBenchmark.Listed(Tools))
+            {
+                var res = Shell.RunCapture(new[]
+                {
+                    Tools.FFmpeg, "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "testsrc=size=640x480:rate=25:duration=1",
+                    "-c:v", candidate.Id, "-pix_fmt", "yuv420p", "-f", "null", "-",
+                }, 60);
+                if (!res.TimedOut && res.ExitCode == 0) working.Add(candidate.Id);
+            }
+            return working;
+        }
+
+        /// <summary>Jalankan mode hemat; kembalikan berapa klip yang di-encode.</summary>
+        private static int SmartEncodes(List<VideoFile> files, string outPath,
+                                        string encoder, int crf = 23)
+        {
+            int encodes = 0;
+            var job = new MergeJob
+            {
+                Files = files,
+                OutputPath = outPath,
+                Mode = MergeMode.Smart,
+                Target = new TargetSpec { Preset = "ultrafast", Crf = crf },
+                HwaccelEncoder = encoder,
+            };
+            // Dihitung dari perintah yang dijalankan: "norm_" lintasan pertama,
+            // "fix_" lintasan darurat VerifySmart yang seharusnya tidak perlu.
+            new Merger(Tools, job, Silent, line =>
+            {
+                if (line.StartsWith("$ ", StringComparison.Ordinal)
+                    && (line.Contains("norm_") || line.Contains("fix_"))) encodes++;
+            }).Run();
+            return encodes;
+        }
+
+        private static List<VideoFile> MostlySame(string folder, params string[] codec)
+        {
+            Directory.CreateDirectory(folder);
+            var files = new List<VideoFile>();
+            for (int i = 1; i <= 4; i++)
+            {
+                string rate = i == 3 ? "30" : "25";
+                var args = new List<string>
+                {
+                    "-f", "lavfi", "-i",
+                    "testsrc2=size=640x480:rate=" + rate + ":duration=2",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                };
+                args.AddRange(codec);
+                args.AddRange(new[]
+                {
+                    "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-ar", "48000", "-ac", "2", "-shortest",
+                });
+                files.Add(Probed(Make(Path.Combine(folder, "k" + i + ".mp4"),
+                                      args.ToArray())));
+            }
+            return files;
+        }
+
+        private static void TestSmartEncoder()
+        {
+            Console.WriteLine("\n[8b] Mode hemat menghormati kualitas dan encoder");
+            string folder = Path.Combine(_work, "hemat_encoder");
+
+            // ultrafast menulis Constrained Baseline walau diminta Main, jadi
+            // profilnya dipaksa lewat fitur yang hanya sah di Main.
+            var main = MostlySame(Path.Combine(folder, "main"),
+                "-c:v", "libx264", "-profile:v", "main", "-x264-params", "cabac=1");
+            Check("sumber uji benar-benar berprofil Main",
+                  main[0].VProfile == "Main", main[0].VProfile);
+
+            // -- CRF pengguna sampai ke encoder ---------------------------------
+            string fine = Path.Combine(folder, "crf18.mp4");
+            string coarse = Path.Combine(folder, "crf40.mp4");
+            SmartEncodes(main, fine, "", 18);
+            SmartEncodes(main, coarse, "", 40);
+            long big = new FileInfo(fine).Length, small = new FileInfo(coarse).Length;
+            Check("CRF pengguna berpengaruh di mode hemat", big > small * 1.1,
+                  "crf18=" + big + " crf40=" + small);
+
+            // -- codec encoder disamakan dengan mayoritas -----------------------
+            Check("encoder vendor yang sama dipilih untuk codec mayoritas",
+                  EncoderBenchmark.ForCodec("h264_nvenc", "hevc") == "hevc_nvenc"
+                  && EncoderBenchmark.ForCodec("hevc_qsv", "h264") == "h264_qsv",
+                  EncoderBenchmark.ForCodec("h264_nvenc", "hevc"));
+            Check("codec yang tidak dipunyai vendor jatuh ke CPU",
+                  EncoderBenchmark.ForCodec("h264_nvenc", "mpeg4") == "", "");
+
+            var flags = Merger.EncoderFlagsFor("h264_nvenc",
+                                               new TargetSpec { VProfile = "main" });
+            int at = flags.IndexOf("-profile:v");
+            Check("profil mayoritas diteruskan ke encoder GPU",
+                  at >= 0 && flags[at + 1] == "main", string.Join(" ", flags));
+
+            // -- klip asli tidak ikut di-encode ulang ----------------------------
+            // libx265 pada mayoritas H.264 memicu cacat yang sama persis tanpa
+            // GPU, jadi kasus ini tetap teruji di CI.
+            string cpuOut = Path.Combine(folder, "x265.mp4");
+            int cpu = SmartEncodes(main, cpuOut, "libx265");
+            Check("encoder beda codec: hanya klip menyimpang yang di-encode",
+                  cpu == 1, cpu + " klip di-encode");
+            Check("encoder beda codec: hasil bersih dan durasinya benar",
+                  DecodeWarnings(cpuOut).Count == 0
+                  && Math.Abs(RealDuration(cpuOut) - 8.0) < 0.6,
+                  RealDuration(cpuOut).ToString("0.000", CultureInfo.InvariantCulture));
+
+            var baseline = MostlySame(Path.Combine(folder, "baseline"),
+                "-c:v", "libx264", "-profile:v", "baseline");
+            var working = WorkingEncoders();
+            Console.WriteLine("  (encoder teruji: " + string.Join(", ", working) + ")");
+            foreach (var source in new[]
+                     {
+                         new KeyValuePair<string, List<VideoFile>>("H.264 Main", main),
+                         new KeyValuePair<string, List<VideoFile>>("H.264 Baseline", baseline),
+                     })
+            {
+                var wrong = new List<string>();
+                foreach (string encoder in working)
+                {
+                    string outPath = Path.Combine(folder, "semua.mp4");
+                    int n = SmartEncodes(source.Value, outPath, encoder);
+                    if (n != 1) wrong.Add(encoder + ": " + n + " klip di-encode");
+                    var problems = DecodeWarnings(outPath);
+                    if (problems.Count > 0) wrong.Add(encoder + ": " + problems[0]);
+                }
+                Check("mayoritas " + source.Key + ": semua encoder tetap hemat",
+                      wrong.Count == 0, string.Join("; ", wrong));
+            }
+
+            // -- HEVC: klip dari setelan lain hilang kalau disambung -------------
+            var hevc = MostlySame(Path.Combine(folder, "hevc"),
+                "-c:v", "libx265", "-x265-params", "log-level=error");
+            var other = Probed(Make(Path.Combine(folder, "hevc_lain.mp4"),
+                "-f", "lavfi", "-i", "testsrc2=size=640x480:rate=25:duration=2",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                "-c:v", "libx265", "-preset", "veryfast",
+                "-x265-params", "log-level=error", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-ar", "48000", "-ac", "2", "-shortest"));
+            string raw = Path.Combine(folder, "hevc_mentah.mp4");
+            ConcatTo(new[] { hevc[0].Path, other.Path, hevc[1].Path }, raw, folder);
+            Check("bukti: sambungan HEVC beda setelan kehilangan frame",
+                  DecodedFrames(raw) < 140, DecodedFrames(raw) + " dari 150");
+
+            List<string> reasons;
+            Check("HEVC beda setelan ditolak mode cepat",
+                  !Prober.CanStreamCopy(new[] { hevc[0], other }, out reasons), "");
+            Check("HEVC setelan sama tetap bisa mode cepat",
+                  Prober.CanStreamCopy(new[] { hevc[0], hevc[1] }, out reasons),
+                  string.Join("; ", reasons));
+
+            var lost = new List<string>();
+            foreach (string encoder in working)
+            {
+                string outPath = Path.Combine(folder, "hevc_semua.mp4");
+                SmartEncodes(hevc, outPath, encoder);
+                int frames = DecodedFrames(outPath);
+                if (Math.Abs(frames - 200) > 6) lost.Add(encoder + ": " + frames + " frame");
+                var problems = DecodeWarnings(outPath);
+                if (problems.Count > 0) lost.Add(encoder + ": " + problems[0]);
+            }
+            Check("mayoritas HEVC: tidak ada klip yang hilang dari gambar",
+                  lost.Count == 0, string.Join("; ", lost));
+        }
+
+        /// <summary>Frame yang benar-benar bisa didekode, bukan yang diklaim container.</summary>
+        private static int DecodedFrames(string path)
+        {
+            var res = Shell.RunCapture(new[]
+            {
+                Tools.FFprobe, "-v", "quiet", "-count_frames", "-select_streams", "v:0",
+                "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", path,
+            }, 120);
+            int frames;
+            return int.TryParse((res.StdOut ?? "").Trim().TrimEnd(','), out frames)
+                ? frames : 0;
+        }
+
         // ================================================= [9] keluaran bersih
         private static void TestCleanOutput()
         {
@@ -993,6 +1183,64 @@ namespace VideoMerger.Tests
                   fresh["output_container"] == "", fresh["output_container"]);
             Check("kunci mati reduce_effects sudah tidak ada",
                   fresh["reduce_effects"] == "", fresh["reduce_effects"]);
+        }
+
+        // ============================================= [10b] hardsub 10-bit
+        /// <summary>
+        /// Sumber 10-bit dulu membuat h264_nvenc menolak bekerja, dan hevc_nvenc
+        /// diam-diam menulis Main 10 yang tidak bisa diputar TV lama.
+        /// </summary>
+        private static void TestHardsubTenBit()
+        {
+            Console.WriteLine("\n[10b] Hardsub dari sumber 10-bit");
+            string folder = Path.Combine(_work, "hardsub10");
+            Directory.CreateDirectory(folder);
+
+            var without = new List<string>();
+            foreach (var candidate in EncoderBenchmark.Candidates)
+            {
+                var flags = Hardsubber.VideoFlagsFor(candidate.Id, new TargetSpec());
+                int at = flags.IndexOf("-pix_fmt");
+                if (at < 0 || flags[at + 1] != "yuv420p") without.Add(candidate.Id);
+            }
+            Check("semua encoder dipaksa ke yuv420p", without.Count == 0,
+                  string.Join(", ", without));
+
+            string srt = Path.Combine(folder, "ep.srt");
+            File.WriteAllText(srt, SrtText, new System.Text.UTF8Encoding(false));
+            var video = Probed(Make(Path.Combine(folder, "ep.mkv"),
+                "-f", "lavfi", "-i", "color=c=black:size=640x360:rate=25:duration=5",
+                "-c:v", "libx265", "-preset", "ultrafast",
+                "-x265-params", "log-level=error", "-pix_fmt", "yuv420p10le"));
+            Check("sumber uji benar-benar 10-bit", video.PixFmt == "yuv420p10le",
+                  video.PixFmt);
+
+            var wrong = new List<string>();
+            foreach (string encoder in WorkingEncoders())
+            {
+                var job = new HardsubJob
+                {
+                    Items = new List<HardsubItem>
+                    { new HardsubItem { Video = video, ExternalPath = srt } },
+                    OutputDir = folder,
+                    Suffix = " - " + encoder,
+                    HwaccelEncoder = encoder,
+                    Target = new TargetSpec { Preset = "ultrafast", Crf = 20 },
+                };
+                try
+                {
+                    string outPath = new Hardsubber(Tools, job, Silent, Quiet).Run().Done[0];
+                    string pix = Probed(outPath).PixFmt;
+                    if (pix != "yuv420p") wrong.Add(encoder + ": " + pix);
+                    if (Brightest(outPath) <= 150) wrong.Add(encoder + ": tanpa teks");
+                }
+                catch (MergeException ex)
+                {
+                    wrong.Add(encoder + ": " + ex.Message);
+                }
+            }
+            Check("sumber 10-bit jadi 8-bit berteks di semua encoder",
+                  wrong.Count == 0, string.Join("; ", wrong));
         }
 
         // ============================================ [12] encoder & update

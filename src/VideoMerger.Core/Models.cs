@@ -13,7 +13,7 @@ namespace VideoMerger.Core
     {
         public const string Name = "VideoRakit";
         public const string Id = "vmerge";
-        public const string Version = "1.4.0";
+        public const string Version = "1.4.1";
 
         /// <summary>
         /// Ekstensi yang dianggap video saat memindai folder. Sengaja luas:
@@ -119,6 +119,7 @@ namespace VideoMerger.Core
         public string ColorSpace = "";
         public string VProfile = "";
         public int VLevel;
+        public string VParamSets = "";    // sidik VPS/SPS/PPS, hanya HEVC
         public int Rotation;              // 0/90/180/270, dari display matrix
         public int VideoStreamCount;
 
@@ -160,6 +161,13 @@ namespace VideoMerger.Core
         ///              hanya menyimpan matrix klip pertama, sehingga separuh
         ///              videonya jadi miring.
         ///
+        ///   VParamSets Container hanya menyimpan VPS/SPS/PPS klip PERTAMA. Pada
+        ///              H.264 ffmpeg menyisipkan milik tiap klip ke dalam
+        ///              stream, pada HEVC tidak - klip dari encoder atau
+        ///              setelan lain lalu tidak bisa didekode dan HILANG dari
+        ///              gambar (terukur 100 dari 150 frame), sementara durasi
+        ///              container dan kode keluarnya tetap normal.
+        ///
         /// VLevel sengaja TIDAK ikut: level 3.0 dan 4.1 menyambung dengan
         /// bersih, jadi menyertakannya hanya memaksa encode ulang percuma.
         /// </summary>
@@ -171,7 +179,7 @@ namespace VideoMerger.Core
                 Width.ToString(CultureInfo.InvariantCulture),
                 Height.ToString(CultureInfo.InvariantCulture),
                 PixFmt, Sar, FieldOrder, ColorRange, ColorSpace,
-                VTimeBase, VRate,
+                VTimeBase, VRate, VParamSets,
                 Rotation.ToString(CultureInfo.InvariantCulture),
                 VideoStreamCount.ToString(CultureInfo.InvariantCulture),
                 ACodec, ACodecTag, AProfile,
@@ -195,6 +203,7 @@ namespace VideoMerger.Core
                 T("profil video", VProfile, other.VProfile),
                 T("frame rate", VRate, other.VRate),
                 T("time base video", VTimeBase, other.VTimeBase),
+                T("parameter decoder HEVC", VParamSets, other.VParamSets),
                 T("rotasi", Rotation.ToString(), other.Rotation.ToString()),
                 T("urutan field", FieldOrder, other.FieldOrder),
                 T("color range", ColorRange, other.ColorRange),

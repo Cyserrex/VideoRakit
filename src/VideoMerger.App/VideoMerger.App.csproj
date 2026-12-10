@@ -7,7 +7,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>VideoRakit</AssemblyName>
     <RootNamespace>VideoMerger.App</RootNamespace>
-    <Version>1.4.0</Version>
+    <Version>1.4.1</Version>
     <ApplicationIcon>..\..\assets\vmerge.ico</ApplicationIcon>
     <AssemblyTitle>VideoRakit</AssemblyTitle>
     <Product>VideoRakit</Product>
